@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X, Play } from 'lucide-react'
 import { J, FD, FT } from './juegoEstilo'
 import { Panel, Escudo, Contador } from './juegoUI'
 import { celebrar } from '../../lib/celebracion'
+import FotoEncuadrada from '../FotoEncuadrada'
 import { semanaAtras, nombreSemana, diaCorto, proximaPublicacion, cargarMejoresSemana, porQue } from '../../lib/mejoresSemana'
 
 // ── LO MEJOR DE LA SEMANA en formato HISTORIAS (como las de Instagram / WhatsApp) ────────────────
@@ -61,11 +62,18 @@ function guardarVistas(semanaId, lista) {
 }
 
 // ── Piezas ──
+// La foto del jugador SIEMPRE encuadrada en la cara: FotoEncuadrada busca dónde está la cara (detector en el celular,
+// el mismo de las tarjetas) y la centra con buen tamaño, así no sale solo la frente o la pared de atrás.
+// Mientras la calcula (o si no encuentra cara) se ve con el encuadre normal. Queda guardado en el celular.
 function Foto({ url, nombre, size, anillo }) {
   const ini = String(nombre || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase()
   const borde = anillo ? { boxShadow: `0 0 0 3px ${anillo}, 0 0 22px ${anillo}88` } : null
   return url
-    ? <img src={url} alt="" loading="lazy" style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', objectPosition: 'top', flexShrink: 0, background: '#222', display: 'block', ...borde }}/>
+    ? (
+      <span style={{ width: size, height: size, borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: '#222', display: 'block', position: 'relative', ...borde }}>
+        <FotoEncuadrada url={url} ancho={size} alto={size} caraAlto={0.56} ojosY={0.44}/>
+      </span>
+    )
     : <span style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0, background: 'linear-gradient(160deg, #3d4f41, #1a221c)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: size * .34, color: J.text, ...borde }}>{ini}</span>
 }
 
@@ -573,7 +581,7 @@ export default function MejoresSemana({ playerId, misEquipos = [] }) {
             <div style={{ flex: 1, minWidth: 0, textAlign: 'center', fontSize: '.84rem', color: J.text2, lineHeight: 1.35 }}>
               <b style={{ color: J.text }}>{atras === 1 ? 'Semana pasada' : `Hace ${atras} semanas`}</b>
               {listo && datos.partidosJugados > 0 ? ` · ${plural(datos.partidosJugados, 'partido', 'partidos')}` : ''}
-              <br/>{fechaCorta(semana.inicio)} 12:00 a.m. → {fechaCorta(semana.fin - 1)} 11:59 p.m.
+              <br/><span style={{ whiteSpace: 'nowrap' }}>{fechaCorta(semana.inicio)} 12:00 a.m.</span> → <span style={{ whiteSpace: 'nowrap' }}>{fechaCorta(semana.fin - 1)} 11:59 p.m.</span>
             </div>
             <button type="button" onClick={() => setAtras(a => Math.max(1, a - 1))} disabled={atras <= 1} aria-label="Semana siguiente" className="gj-boton" style={{ ...flecha, opacity: atras <= 1 ? .35 : 1 }}>
               <ChevronRight size={22} color={J.text}/>
