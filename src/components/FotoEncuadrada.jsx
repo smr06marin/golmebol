@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { urlImagenReducida, alFallarMini } from '../lib/imagenMini'
 import { focoDeFoto } from '../lib/focoRostro'
 
@@ -10,7 +10,9 @@ import { focoDeFoto } from '../lib/focoRostro'
 //
 // ancho / alto: tamaño del recuadro en px. caraAlto: qué parte del alto del recuadro ocupa la cara.
 // ojosY: a qué altura del recuadro quedan los ojos (0 = arriba, 1 = abajo).
-const LADO = 720 // la foto se pide reducida a esto (suficiente para hacer zoom a la cara sin que se vea borrosa)
+// La foto se pide reducida según el tamaño del recuadro (unas 6 veces: alcanza para hacer zoom a la cara sin que se vea
+// borrosa) y nunca más de 720 px. Así una foto chiquita de una lista no descarga la foto completa.
+const ladoPara = (ancho, alto) => Math.min(720, Math.max(320, Math.round(Math.max(ancho, alto) * 6)))
 
 function calcularEncuadre(f, nw, nh, W, H, caraAlto, ojosY) {
   const kMin = Math.max(W / nw, H / nh)                 // lo mínimo para que la foto llene el recuadro
@@ -23,10 +25,23 @@ function calcularEncuadre(f, nw, nh, W, H, caraAlto, ojosY) {
 }
 
 function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY }) {
-  const src = urlImagenReducida(url, LADO)
+  const src = urlImagenReducida(url, ladoPara(ancho, alto))
+  const caja = useRef(null)
   const [enc, setEnc] = useState(null)
+  // Solo busca la cara cuando la foto aparece en pantalla (en listas largas no se procesan todas de una vez)
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
 
   useEffect(() => {
+    if (visible || !caja.current) return undefined
+    const obs = new IntersectionObserver(entradas => {
+      if (entradas.some(e => e.isIntersecting)) { setVisible(true); obs.disconnect() }
+    }, { rootMargin: '200px' })
+    obs.observe(caja.current)
+    return () => obs.disconnect()
+  }, [visible])
+
+  useEffect(() => {
+    if (!visible) return undefined
     let vivo = true
     const img = new Image()
     img.crossOrigin = 'anonymous'
@@ -39,13 +54,13 @@ function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY }) {
     img.onerror = () => { if (img.src !== url) img.src = url } // si la versión reducida falla, con la original
     img.src = src
     return () => { vivo = false }
-  }, [url, src, ancho, alto, caraAlto, ojosY])
+  }, [visible, url, src, ancho, alto, caraAlto, ojosY])
 
   return (
-    <div style={{ position: 'relative', width: ancho, height: alto, overflow: 'hidden' }}>
+    <div ref={caja} style={{ position: 'relative', width: ancho, height: alto, overflow: 'hidden' }}>
       <img src={src} alt={alt} crossOrigin="anonymous" onError={alFallarMini} loading="lazy" decoding="async"
         style={enc
-          ? { position: 'absolute', left: enc.left, top: enc.top, width: enc.width, height: enc.height, maxWidth: 'none' }
+          ? { position: 'absolute', left: enc.left, top: enc.top, width: enc.width, height: enc.height, maxWidth: 'none', transition: 'left .25s ease, top .25s ease, width .25s ease, height .25s ease' }
           : { width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 25%' }}/>
     </div>
   )

@@ -10,6 +10,7 @@
 
 import { useState } from 'react'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
+import FotoEncuadrada from './FotoEncuadrada'
 
 const TEAL = '#00ddd0'
 
@@ -27,7 +28,7 @@ function Arquero({ a, grande }) {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', width: grande ? '84px' : '64px' }}>
       <div style={{ width: size, height: size, borderRadius: '50%', overflow: 'hidden', background: '#16202e', border: `2px solid ${TEAL}`, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', boxShadow: grande ? `0 0 14px ${TEAL}44` : 'none' }}>
         {a.foto
-          ? <img src={urlMini(a.foto, size * 1.6)} onError={alFallarMini} alt={a.name} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }}/>
+          ? <FotoEncuadrada url={a.foto} alt={a.name} ancho={size - 4} alto={size - 4} caraAlto={0.56} ojosY={0.44}/>
           : <svg viewBox="0 0 24 24" width={size * .62} height={size * .62} fill="#3d4659"><circle cx="12" cy="7.5" r="4.2"/><path d="M3.5 21.5c0-4.7 3.8-8.5 8.5-8.5s8.5 3.8 8.5 8.5z"/></svg>}
       </div>
       <div style={{ color: '#dfe6f2', fontSize: grande ? '.68rem' : '.6rem', fontWeight: 700, textAlign: 'center', lineHeight: 1.15 }}>{a.name}</div>

@@ -70,17 +70,32 @@ export async function detectarRostro(img) {
   return f
 }
 
+// Una foto a la vez: en una lista con muchas fotos el celular no se pone lento (cada búsqueda espera a la anterior).
+let cola = Promise.resolve()
+const enCurso = new Map()   // misma foto pedida dos veces al tiempo → una sola búsqueda
+function enCola(tarea) {
+  const p = cola.then(tarea, tarea)
+  cola = p.catch(() => {})
+  return p
+}
+
 // Con memoria en el celular y sin gastar datos en conexiones "ahorro de datos".
 export async function focoDeFoto(url, img) {
   if (!url || !img) return null
   const guardado = leerCache(url)
   if (guardado !== undefined) return guardado
-  try {
-    if (navigator.connection?.saveData) return null
-    const f = await detectarRostro(img)
-    guardarCache(url, f)
-    return f
-  } catch {
-    return null    // no se guarda: se vuelve a intentar la próxima vez
-  }
+  if (enCurso.has(url)) return enCurso.get(url)
+  const busqueda = (async () => {
+    try {
+      if (navigator.connection?.saveData) return null
+      const f = await enCola(() => detectarRostro(img))
+      guardarCache(url, f)
+      return f
+    } catch {
+      return null    // no se guarda: se vuelve a intentar la próxima vez
+    }
+  })()
+  enCurso.set(url, busqueda)
+  busqueda.finally(() => enCurso.delete(url))
+  return busqueda
 }

@@ -2,6 +2,7 @@ import { useState, useCallback, lazy, Suspense } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, Share2, Check, Shield, User } from 'lucide-react'
 import { textoPuesto } from '../lib/rankings'
+import FotoEncuadrada from './FotoEncuadrada'
 
 // La ventana con el ranking completo se baja solo cuando alguien toca un puesto
 const RankingModal = lazy(() => import('./RankingModal'))
@@ -71,7 +72,7 @@ export function FotoJugador({ url, nombre, size = 40 }) {
   return (
     <div style={{ width: size, height: size, borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: C.soft, border: `2px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       {url
-        ? <img src={url} alt={nombre || ''} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+        ? <FotoEncuadrada url={url} alt={nombre || ''} ancho={size - 4} alto={size - 4} caraAlto={0.56} ojosY={0.44}/>
         : <User size={size * 0.5} color={C.faint}/>}
     </div>
   )

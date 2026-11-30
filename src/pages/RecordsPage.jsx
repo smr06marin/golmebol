@@ -21,6 +21,7 @@ import { derivarEnVivo, extraerGoles, extraerTarjetas } from '../lib/liveMatch'
 import { getPuntosTorneo, puntosVictoria, cargarTorneoPuntos } from '../lib/puntosTorneo'
 import { fmtHoraDate } from '../lib/horaHelpers'
 import { compararPosiciones, aplicarDescuentos } from '../lib/torneoTablas'
+import FotoEncuadrada from '../components/FotoEncuadrada'
 
 // Icono de cada récord automático (los históricos traen el suyo — texto libre
 // desde la BD — o si no, uno de estos componentes SVG según el tipo)
@@ -498,7 +499,7 @@ function BuscadorSimple({ onClose }) {
                   {jugadores.map(j => (
                     <div key={j.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 6px', borderRadius: '10px' }}>
                       <div style={{ width: '30px', height: '30px', borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: S.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        {(j.photo_face_url || j.photo_url) ? <img src={j.photo_face_url || j.photo_url} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <User size={14} color={S.muted}/>}
+                        {(j.photo_face_url || j.photo_url) ? <FotoEncuadrada url={j.photo_face_url || j.photo_url} alt={j.name} ancho={30} alto={30} caraAlto={0.56} ojosY={0.44}/> : <User size={14} color={S.muted}/>}
                       </div>
                       <span style={{ color: S.text, fontWeight: '600', fontSize: '.85rem' }}>{j.name}</span>
                     </div>
@@ -1075,7 +1076,7 @@ export default function RecordsPage() {
                             <div key={`${g.player_id}-${g.team_id}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 0', borderBottom: i < torneoTabla.goleadores.length - 1 ? `1px solid ${S.border}` : 'none' }}>
                               <div style={{ width: '20px', fontSize: '.75rem', fontWeight: '900', color: i === 0 ? S.gold : S.muted, flexShrink: 0, textAlign: 'center' }}>{i + 1}</div>
                               <div style={{ width: '28px', height: '28px', borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: S.card2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                {g.photo_url ? <img src={g.photo_url} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <User size={13} color={S.muted}/>}
+                                {g.photo_url ? <FotoEncuadrada url={g.photo_url} alt={g.player_name || ''} ancho={28} alto={28} caraAlto={0.56} ojosY={0.44}/> : <User size={13} color={S.muted}/>}
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontSize: '.8rem', fontWeight: '700', color: S.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.player_name}</div>
