@@ -17,6 +17,7 @@ import BotonAvisos from '../components/BotonAvisos'
 import { useCanalesEnVivo, resolverStreams, useVideosYoutubeVivos } from '../lib/enVivoCanal'
 import { precargarPaginaTorneo, prefetchTorneoPublico, propsPrefetchTorneo } from '../lib/torneoPublicoDatos'
 import PartidosDelDia from '../components/PartidosDelDia'
+import FelicitacionCampeon from '../components/FelicitacionCampeon'
 import BotonTransmision from '../components/BotonTransmision'
 import { urlMini, alFallarMini, urlImagenReducida } from '../lib/imagenMini'
 import { ubicacionDeTorneo, textoUbicacion, claveTexto, tituloSiGrita } from '../lib/ubicaciones'
@@ -940,6 +941,9 @@ export default function LandingPage({ modo = 'inicio' }) {
       </div>
 
       {!soloTorneos && (<>
+      {/* ── ¡Felicitaciones, campeón! Sale arriba de la portada unos días después de cada final (ver FelicitacionCampeon) ── */}
+      <FelicitacionCampeon/>
+
       {/* ── Hero: oscuro con acento verde ── */}
       <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: '80px 16px 90px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined, background: portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.url ? (
