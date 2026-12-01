@@ -283,7 +283,7 @@ export default function PortadaInicioAdmin() {
       <div style={{ fontSize: '.8rem', fontWeight: 700, color: '#202124', margin: '10px 0 8px' }}>1. ¿Qué quieres mostrar en la portada?</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginBottom: 14 }}>
         {[
-          { id: 'top10', Icono: Trophy, titulo: 'Top 10 de jugadores', texto: 'Los 10 con mejor media. Se pueden tocar para ver sus números. Se actualiza solo.' },
+          { id: 'top10', Icono: Trophy, titulo: 'Top 10 (jugadores, arqueros y equipos)', texto: 'Los 10 con mejor media de cada uno. Se deslizan y se pueden tocar para ver sus números. Se actualiza solo.' },
           { id: 'imagen', Icono: IconoImagen, titulo: 'Una imagen', texto: 'Una foto tuya (de un partido, del torneo, publicidad…).' },
         ].map(o => {
           const activo = modo === o.id
@@ -312,17 +312,23 @@ export default function PortadaInicioAdmin() {
               <RefreshCw size={14}/> Actualizar ahora
             </button>
           </div>
-          {top10?.jugadores?.length > 0 && (
-            <ol style={{ margin: '10px 0 0', padding: 0, listStyle: 'none', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '4px 14px' }}>
-              {top10.jugadores.map(j => (
-                <li key={j.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.8rem', color: '#202124' }}>
-                  <b style={{ width: 22, color: '#80868b' }}>#{j.puesto}</b>
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.nombre}</span>
-                  <b style={{ color: '#1e8e3e' }}>{j.media}</b>
-                </li>
-              ))}
-            </ol>
-          )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px 18px', marginTop: 10 }}>
+            {[['jugadores', '⚽ Jugadores'], ['arqueros', '🧤 Arqueros'], ['equipos', '🛡️ Equipos']].filter(([k]) => top10?.[k]?.length).map(([k, titulo]) => (
+              <div key={k}>
+                <div style={{ fontSize: '.74rem', fontWeight: 800, color: '#5f6368', marginBottom: 4 }}>{titulo}</div>
+                <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 3 }}>
+                  {top10[k].map(j => (
+                    <li key={j.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.8rem', color: '#202124' }}>
+                      <b style={{ width: 24, color: '#80868b' }}>#{j.puesto}</b>
+                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.nombre}</span>
+                      <b style={{ color: '#1e8e3e' }}>{j.media}</b>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+          {top10 && top10.v !== 2 && <div style={{ fontSize: '.74rem', color: '#b06000', marginTop: 8 }}>Toca "Actualizar ahora" para que salgan también los arqueros y los equipos.</div>}
         </div>
       )}
 

@@ -737,8 +737,10 @@ export default function LandingPage({ modo = 'inicio' }) {
     const crudo = data?.portada_inicio || {}
     const pc = crudo.url || crudo.url_movil || null
     const movil = crudo.url_movil || crudo.url || null
-    // modo 'top10': en vez de la foto sale el TOP 10 de jugadores con mejor media (ver PortadaTop10 y lib/topMedia.js)
-    const top10 = crudo.modo === 'top10' && Array.isArray(crudo.top10?.jugadores) && crudo.top10.jugadores.length ? crudo.top10.jugadores : null
+    // modo 'top10': en vez de la foto salen los TOP 10 de jugadores, arqueros y equipos (ver PortadaTop10 y lib/topMedia.js)
+    const t10 = crudo.top10 || {}
+    const top10 = crudo.modo === 'top10' && ['jugadores', 'arqueros', 'equipos'].some(k => Array.isArray(t10[k]) && t10[k].length)
+      ? { jugadores: t10.jugadores || [], arqueros: t10.arqueros || [], equipos: t10.equipos || [] } : null
     const p = top10 ? { top10 } : pc ? { url: pc, pc, movil } : null
     setPortadaInicio(p)
     guardarCacheRapido('landing_portada', p)
@@ -976,7 +978,7 @@ export default function LandingPage({ modo = 'inicio' }) {
         {/* Portada TOP 10: los 10 jugadores con mejor media (se cambia por una foto desde Admin › Patrocinadores) */}
         {portadaInicio?.top10 && (
           <div style={{ position: 'relative', marginBottom: '26px' }}>
-            <PortadaTop10 jugadores={portadaInicio.top10}/>
+            <PortadaTop10 datos={portadaInicio.top10}/>
           </div>
         )}
         <div style={{ position: 'relative', maxWidth: '640px', margin: '0 auto', width: portadaInicio?.url || portadaInicio?.top10 ? '100%' : undefined }}>

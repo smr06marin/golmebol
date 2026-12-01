@@ -229,8 +229,9 @@ function useEnTop10(id) {
     let vivo = true
     supabase.from('site_config').select('portada_inicio').eq('id', true).maybeSingle()
       .then(({ data }) => {
-        const j = (data?.portada_inicio?.top10?.jugadores || []).find(x => String(x.id) === String(id))
-        if (vivo) setR(j ? { puesto: j.puesto, media: j.media } : null)
+        const t10 = data?.portada_inicio?.top10 || {}
+        const j = [...(t10.jugadores || []), ...(t10.arqueros || [])].find(x => String(x.id) === String(id))
+        if (vivo) setR(j ? { puesto: j.puesto, media: j.media, tipo: j.tipo } : null)
       }, () => {})
     return () => { vivo = false }
   }, [id])
@@ -491,7 +492,7 @@ export default function JugadorPublicoPage() {
                 {posicion && <span style={{ fontSize: '.7rem', fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: '#10160a', background: LIMA, borderRadius: 6, padding: '4px 9px' }}>{posicion}</span>}
                 {top10 && (
                   <span title="Está en el Top 10 de la portada de Golmebol" style={{ fontSize: '.7rem', fontWeight: 800, letterSpacing: '.06em', color: ORO, border: '1px solid rgba(242,207,107,.45)', background: 'rgba(242,207,107,.1)', borderRadius: 6, padding: '3px 8px' }}>
-                    ★ #{top10.puesto} DEL TOP 10 · MEDIA {top10.media}
+                    ★ #{top10.puesto} DEL TOP 10{top10.tipo === 'arquero' ? ' ARQUEROS' : ''} · MEDIA {top10.media}
                   </span>
                 )}
               </div>
