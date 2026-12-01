@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { Image as IconoImagen, Upload, Trash2, Monitor, Smartphone, Crop } from 'lucide-react'
+import { Image as IconoImagen, Upload, Trash2, Monitor, Smartphone, Crop, Trophy, RefreshCw } from 'lucide-react'
 import { confirmar } from '../lib/confirmar'
+import { actualizarTop10Portada } from '../lib/topMedia'
 
 // Portada de la página de inicio (imagen de fondo de la parte de arriba de golmebol.com).
 //
@@ -9,7 +10,8 @@ import { confirmar } from '../lib/confirmar'
 // en el computador (panorámica, 3:1). De esa foto se generan las dos versiones ya recortadas, y también se
 // guarda la foto original para poder volver a ajustar el encuadre sin subirla otra vez.
 //
-// Se guarda en site_config.portada_inicio = { url, url_movil, url_original }
+// Se guarda en site_config.portada_inicio = { url, url_movil, url_original, modo, top10 }
+// modo: 'imagen' (la foto) o 'top10' (los 10 jugadores con mejor media, ver lib/topMedia.js y PortadaTop10.jsx)
 // (ver migracion_site_config_portada_inicio.sql). Los archivos van al almacenamiento "patrocinadores".
 const BUCKET = 'patrocinadores'
 const LADO_MAX_ORIGINAL = 2400
@@ -130,12 +132,19 @@ export default function PortadaInicioAdmin() {
   const [guardando, setGuardando] = useState(false)
   const [cargandoFoto, setCargandoFoto] = useState(false)
   const [aviso, setAviso] = useState(null) // { texto, tipo }
+  const [modo, setModo] = useState('imagen')        // qué sale en la portada
+  const [top10, setTop10] = useState(null)          // { t, jugadores }
+  const [calculando, setCalculando] = useState(false)
 
   useEffect(() => {
     supabase.from('site_config').select('portada_inicio').eq('id', true).maybeSingle().then(({ data, error }) => {
       if (error) { setAviso({ texto: sinColumna(error.message) ? AVISO_MIGRACION : 'No se pudo leer la portada', tipo: 'error' }); return }
       const p = data?.portada_inicio || {}
       setPortada({ url: p.url || null, url_movil: p.url_movil || null, url_original: p.url_original || null })
+      setModo(p.modo === 'top10' ? 'top10' : 'imagen')
+      setTop10(p.top10 || null)
+      // Si está en Top 10 y la foto del Top 10 ya tiene más de 6 horas, se actualiza sola
+      if (p.modo === 'top10') actualizarTop10Portada().then(res => { if (res.ok && res.top10) setTop10(res.top10) }).catch(() => {})
     })
   }, [])
 
@@ -172,10 +181,50 @@ export default function PortadaInicioAdmin() {
 
   function cerrarEditor() { setEditor(null) }
 
+  // Guarda la portada SIN perder lo demás (el modo y el Top 10 se conservan al cambiar la foto, y al revés)
   async function guardar(valor) {
-    const hay = valor.url || valor.url_movil
-    const { error } = await supabase.from('site_config').upsert({ id: true, portada_inicio: hay ? valor : null, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+    const { data } = await supabase.from('site_config').select('portada_inicio').eq('id', true).maybeSingle()
+    const nuevo = { ...(data?.portada_inicio || {}), ...valor }
+    const hay = nuevo.url || nuevo.url_movil || nuevo.modo === 'top10'
+    const { error } = await supabase.from('site_config').upsert({ id: true, portada_inicio: hay ? nuevo : null, updated_at: new Date().toISOString() }, { onConflict: 'id' })
     return error
+  }
+
+  // Cambiar lo que sale en la portada: Top 10 o la imagen
+  async function cambiarModo(m) {
+    if (calculando || m === modo) return
+    setAviso(null)
+    if (m === 'top10') {
+      setCalculando(true)
+      try {
+        const res = top10?.jugadores?.length ? { ok: true, top10 } : await actualizarTop10Portada({ forzar: true })
+        if (!res.ok) throw new Error(res.error || 'No se pudo calcular el Top 10')
+        const error = await guardar({ modo: 'top10', top10: res.top10 })
+        if (error) throw new Error(error.message)
+        setTop10(res.top10); setModo('top10')
+        setAviso({ texto: '✓ Listo: la portada ahora muestra el Top 10 de jugadores.', tipo: 'ok' })
+      } catch (e) {
+        setAviso({ texto: e.message || 'No se pudo cambiar', tipo: 'error' })
+      } finally { setCalculando(false) }
+      return
+    }
+    const error = await guardar({ modo: 'imagen' })
+    if (error) { setAviso({ texto: 'No se pudo cambiar — ' + error.message, tipo: 'error' }); return }
+    setModo('imagen')
+    setAviso({ texto: hayPortada ? '✓ Listo: la portada ahora muestra tu imagen.' : 'Listo. Ahora sube la imagen abajo (mientras tanto sale el diseño oscuro de siempre).', tipo: 'ok' })
+  }
+
+  async function actualizarTop10() {
+    if (calculando) return
+    setCalculando(true); setAviso(null)
+    try {
+      const res = await actualizarTop10Portada({ forzar: true })
+      if (!res.ok) throw new Error(res.error || 'No se pudo actualizar')
+      setTop10(res.top10)
+      setAviso({ texto: '✓ Top 10 actualizado.', tipo: 'ok' })
+    } catch (e) {
+      setAviso({ texto: e.message || 'No se pudo actualizar', tipo: 'error' })
+    } finally { setCalculando(false) }
   }
 
   async function aplicar() {
@@ -213,7 +262,7 @@ export default function PortadaInicioAdmin() {
 
   async function quitar() {
     if (guardando) return
-    if (!(await confirmar('¿Quitar la portada? La página de inicio vuelve al diseño oscuro de siempre.'))) return
+    if (!(await confirmar(modo === 'top10' ? '¿Borrar la imagen guardada? La portada sigue mostrando el Top 10.' : '¿Quitar la portada? La página de inicio vuelve al diseño oscuro de siempre.'))) return
     const error = await guardar({ url: null, url_movil: null, url_original: null })
     if (error) { setAviso({ texto: 'No se pudo quitar — ' + error.message, tipo: 'error' }); return }
     const viejos = [portada.url, portada.url_movil, portada.url_original].map(rutaDeUrl).filter(Boolean)
@@ -230,6 +279,55 @@ export default function PortadaInicioAdmin() {
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#202124', fontSize: '1rem', marginBottom: '4px' }}>
         <IconoImagen size={18} color="#1a73e8"/> Portada de la página de inicio
       </div>
+      {/* 1) Qué sale en la portada */}
+      <div style={{ fontSize: '.8rem', fontWeight: 700, color: '#202124', margin: '10px 0 8px' }}>1. ¿Qué quieres mostrar en la portada?</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginBottom: 14 }}>
+        {[
+          { id: 'top10', Icono: Trophy, titulo: 'Top 10 de jugadores', texto: 'Los 10 con mejor media. Se pueden tocar para ver sus números. Se actualiza solo.' },
+          { id: 'imagen', Icono: IconoImagen, titulo: 'Una imagen', texto: 'Una foto tuya (de un partido, del torneo, publicidad…).' },
+        ].map(o => {
+          const activo = modo === o.id
+          return (
+            <button key={o.id} type="button" onClick={() => cambiarModo(o.id)} disabled={calculando} aria-pressed={activo}
+              style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 12, textAlign: 'left', cursor: calculando ? 'wait' : 'pointer', fontFamily: 'inherit',
+                border: activo ? '2px solid #1e8e3e' : '1px solid #dadce0', background: activo ? '#e6f4ea' : '#fff' }}>
+              <o.Icono size={20} color={activo ? '#1e8e3e' : '#5f6368'} style={{ flexShrink: 0, marginTop: 1 }}/>
+              <span>
+                <span style={{ display: 'block', fontWeight: 800, fontSize: '.9rem', color: '#202124' }}>{o.titulo} {activo && <span style={{ fontSize: '.7rem', color: '#1e8e3e' }}>· EN USO</span>}</span>
+                <span style={{ display: 'block', fontSize: '.76rem', color: '#5f6368', marginTop: 2, lineHeight: 1.4 }}>{o.texto}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Top 10: cómo va */}
+      {modo === 'top10' && (
+        <div style={{ border: '1px solid #e8eaed', borderRadius: 10, padding: 12, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: '.8rem', color: '#5f6368' }}>
+              {calculando ? 'Calculando el Top 10…' : top10?.t ? `Actualizado ${new Date(top10.t).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Se actualiza solo cada 6 horas cuando entras al panel.` : 'Todavía no se ha calculado.'}
+            </div>
+            <button type="button" onClick={actualizarTop10} disabled={calculando} style={{ ...btn, background: '#fff', color: '#1a73e8', border: '1px solid #1a73e8', opacity: calculando ? .6 : 1 }}>
+              <RefreshCw size={14}/> Actualizar ahora
+            </button>
+          </div>
+          {top10?.jugadores?.length > 0 && (
+            <ol style={{ margin: '10px 0 0', padding: 0, listStyle: 'none', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '4px 14px' }}>
+              {top10.jugadores.map(j => (
+                <li key={j.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '.8rem', color: '#202124' }}>
+                  <b style={{ width: 22, color: '#80868b' }}>#{j.puesto}</b>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.nombre}</span>
+                  <b style={{ color: '#1e8e3e' }}>{j.media}</b>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+
+      {modo === 'imagen' && (<>
+      <div style={{ fontSize: '.8rem', fontWeight: 700, color: '#202124', margin: '4px 0 4px' }}>2. La imagen</div>
       <p style={{ color: '#5f6368', margin: '0 0 12px', fontSize: '.8rem', lineHeight: 1.5 }}>
         Sube UNA sola foto y elige qué parte se ve en el celular y qué parte en el computador. Lo mejor: una foto grande y limpia de un partido (mínimo 2000 px de ancho), SIN letras. Si no subes ninguna, queda el diseño oscuro de siempre.
       </p>
@@ -294,6 +392,8 @@ export default function PortadaInicioAdmin() {
           </div>
         </>
       )}
+
+      </>)}
 
       {aviso && (
         <div style={{ marginTop: '12px', padding: '9px 12px', borderRadius: '8px', fontSize: '.82rem', fontWeight: 600, background: aviso.tipo === 'ok' ? '#e6f4ea' : '#fce8e6', color: aviso.tipo === 'ok' ? '#1e8e3e' : '#d93025' }}>{aviso.texto}</div>

@@ -90,6 +90,13 @@ export default function AdminLayout() {
     window.addEventListener('gm-desbloqueos-visto', revisar)
     return () => { vivo = false; clearTimeout(t0); clearInterval(t); window.removeEventListener('gm-desbloqueos-visto', revisar) }
   }, [esAdminReal])
+  // Portada del inicio en modo TOP 10: si la foto del Top 10 tiene más de 6 horas, se actualiza sola al abrir el panel
+  // (solo el administrador puede guardarla; se baja el código aparte para no hacer más pesado el panel)
+  useEffect(() => {
+    if (!esAdminReal) return undefined
+    const t = setTimeout(() => { import('../../lib/topMedia').then(m => m.actualizarTop10Portada()).catch(() => {}) }, 6000)
+    return () => clearTimeout(t)
+  }, [esAdminReal])
   const badgeDe = item => (item.ruta === '/admin/desbloqueos' ? pendTarjetas : 0)
   const Badge = ({ n }) => (n > 0 ? (
     <span style={{ position: 'absolute', top: 2, right: 6, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#d93025', color: '#fff', fontSize: '.62rem', fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', lineHeight: 1 }}>{n > 99 ? '99+' : n}</span>

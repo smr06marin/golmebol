@@ -42,7 +42,7 @@ const VALOR_TITULO = { campeon: 3, campeonato: 3, subcampeon: 2, final: 2, terce
 // Los campos pj, goles, recibidos, pg, mvp, ceros y titulos ya vienen CON el peso del tiempo; los números de verdad
 // (para mostrar) van en j.real. Los promedios se "acercan" al de todos con K partidos de referencia (ver arriba).
 const K_CAMPO = 2, K_ARQUERO = 8
-function componentes(tipo, ref) {
+export function componentes(tipo, ref) {
   const K = tipo === 'campo' ? K_CAMPO : K_ARQUERO
   const prom = (j, campo, r) => ((j[campo] || 0) + K * r) / ((j.pj || 0) + K)
   if (tipo === 'campo') return [
@@ -118,7 +118,7 @@ export function obtenerExtras() {
 }
 
 // Cuántos valores de una lista ordenada son menores / iguales a v (búsqueda binaria)
-function contar(ordenada, v) {
+export function contar(ordenada, v) {
   let lo = 0, hi = ordenada.length
   while (lo < hi) { const m = (lo + hi) >> 1; if (ordenada[m] < v) lo = m + 1; else hi = m }
   const menores = lo
@@ -127,7 +127,7 @@ function contar(ordenada, v) {
   return { menores, iguales: lo - menores }
 }
 // 0 = peor que todos, 1 = mejor que todos (los empates cuentan la mitad)
-function porcentaje(ordenadaOtros, v, mejorMayor) {
+export function porcentaje(ordenadaOtros, v, mejorMayor) {
   const n = ordenadaOtros.length
   if (n === 0) return 1
   const { menores, iguales } = contar(ordenadaOtros, v)
@@ -135,13 +135,11 @@ function porcentaje(ordenadaOtros, v, mejorMayor) {
   const peores = mejorMayor ? menores : mayores
   return (peores + iguales * .5) / n
 }
-const aMedia = s => Math.max(40, Math.min(99, Math.round(40 + 59 * s)))
+export const aMedia = s => Math.max(40, Math.min(99, Math.round(40 + 59 * s)))
 
-// Arma la media del jugador (con el por qué y los retos). null si no está en el ranking.
-// pesados: filas de media_jugadores_stats (con el tiempo). Si no hay, se usa agregado + extras (sin el tiempo).
-export function calcularMedia(agregado, extras, playerId, pesados = null) {
-  const id = String(playerId || '')
-  const lista = pesados
+// La lista de todos los jugadores lista para calcular medias (con el tiempo si hay `pesados`; si no, sin el tiempo)
+export function listaMedia(agregado, extras, pesados = null) {
+  return pesados
     ? armarLista(pesados.map(r => ({
         id: String(r.player_id), players: { posicion_futbol5: r.pos5, posicion_futbol7: r.pos7, posicion_futbol11: r.pos11 },
         pj: Number(r.w_pj) || 0, goles: Number(r.w_goles) || 0, recibidos: Number(r.w_recibidos) || 0, pg: Number(r.w_pg) || 0,
@@ -154,6 +152,13 @@ export function calcularMedia(agregado, extras, playerId, pesados = null) {
         return { ...j, mvp, ceros, titulos: t?.puntos || 0,
           real: { pj: j.pj, goles: j.goles, mvp, ceros, campeon: t?.campeon || 0, subcampeon: t?.subcampeon || 0, tercero: t?.tercero || 0 } }
       })
+}
+
+// Arma la media del jugador (con el por qué y los retos). null si no está en el ranking.
+// pesados: filas de media_jugadores_stats (con el tiempo). Si no hay, se usa agregado + extras (sin el tiempo).
+export function calcularMedia(agregado, extras, playerId, pesados = null) {
+  const id = String(playerId || '')
+  const lista = listaMedia(agregado, extras, pesados)
   const yo = lista.find(j => j.id === id)
   if (!yo) return null
   const tipo = yo.esPortero ? 'arquero' : 'campo'

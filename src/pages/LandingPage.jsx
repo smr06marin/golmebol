@@ -18,6 +18,7 @@ import { useCanalesEnVivo, resolverStreams, useVideosYoutubeVivos } from '../lib
 import { precargarPaginaTorneo, prefetchTorneoPublico, propsPrefetchTorneo } from '../lib/torneoPublicoDatos'
 import PartidosDelDia from '../components/PartidosDelDia'
 import FelicitacionCampeon from '../components/FelicitacionCampeon'
+import PortadaTop10 from '../components/PortadaTop10'
 import BotonTransmision from '../components/BotonTransmision'
 import { urlMini, alFallarMini, urlImagenReducida } from '../lib/imagenMini'
 import { ubicacionDeTorneo, textoUbicacion, claveTexto, tituloSiGrita } from '../lib/ubicaciones'
@@ -736,7 +737,9 @@ export default function LandingPage({ modo = 'inicio' }) {
     const crudo = data?.portada_inicio || {}
     const pc = crudo.url || crudo.url_movil || null
     const movil = crudo.url_movil || crudo.url || null
-    const p = pc ? { url: pc, pc, movil } : null
+    // modo 'top10': en vez de la foto sale el TOP 10 de jugadores con mejor media (ver PortadaTop10 y lib/topMedia.js)
+    const top10 = crudo.modo === 'top10' && Array.isArray(crudo.top10?.jugadores) && crudo.top10.jugadores.length ? crudo.top10.jugadores : null
+    const p = top10 ? { top10 } : pc ? { url: pc, pc, movil } : null
     setPortadaInicio(p)
     guardarCacheRapido('landing_portada', p)
   }
@@ -945,8 +948,9 @@ export default function LandingPage({ modo = 'inicio' }) {
       <FelicitacionCampeon/>
 
       {/* ── Hero: oscuro con acento verde ── */}
-      <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: '80px 16px 90px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined, background: portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
-        {portadaInicio?.url ? (
+      <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 90px' : '80px 16px 90px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
+        background: portadaInicio?.top10 ? `radial-gradient(70% 55% at 50% 38%, rgba(140,220,60,.16), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 90px), ${S.bg}` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
+        {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
             {/* Portada: la foto de fondo y un degradado oscuro que la funde con el resto de la página (sin borde duro abajo) */}
             <div className="gm-portada-pc" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundImage: `url(${fondoPc})`, backgroundSize: 'cover', backgroundPosition: 'center' }}/>
@@ -969,8 +973,14 @@ export default function LandingPage({ modo = 'inicio' }) {
             </a>
           ))}
         </nav>
-        <div style={{ position: 'relative', maxWidth: '640px', margin: '0 auto', width: portadaInicio?.url ? '100%' : undefined }}>
-          {!portadaInicio?.url && (<>
+        {/* Portada TOP 10: los 10 jugadores con mejor media (se cambia por una foto desde Admin › Patrocinadores) */}
+        {portadaInicio?.top10 && (
+          <div style={{ position: 'relative', marginBottom: '26px' }}>
+            <PortadaTop10 jugadores={portadaInicio.top10}/>
+          </div>
+        )}
+        <div style={{ position: 'relative', maxWidth: '640px', margin: '0 auto', width: portadaInicio?.url || portadaInicio?.top10 ? '100%' : undefined }}>
+          {!portadaInicio?.url && !portadaInicio?.top10 && (<>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '5px 14px', borderRadius: '999px', border: `1px solid ${S.border}`, color: S.green, fontSize: '.68rem', fontWeight: 800, letterSpacing: '.06em', marginBottom: '20px' }}>
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: S.green, display: 'inline-block' }}/> LIGA AMATEUR · ARMENIA, QUINDÍO
           </div>
