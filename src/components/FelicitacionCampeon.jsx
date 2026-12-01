@@ -9,7 +9,9 @@ import { cargarCampeonDelMomento } from '../lib/campeonesRecientes'
 
 // ── Felicitación al campeón: VENTANA EMERGENTE en el inicio ───────────────────────────────────
 // Sale encima de la página (no ocupa espacio) un momento después de abrir el inicio. Se cierra con la X grande,
-// con el botón "Cerrar", tocando afuera o con Esc. Una vez cerrada no vuelve a salir en ese celular hasta el otro día.
+// con el botón "Cerrar", tocando afuera o con Esc. Sale CADA VEZ que alguien entra a Golmebol durante los 8 días del
+// campeón. Si la cierra, no vuelve a salir mientras siga navegando en esa misma visita (así no le sale otra vez al
+// volver al inicio desde un torneo); la próxima vez que entre, sale de nuevo.
 // Cada campeón tiene su turno de 8 días (ver campeonesRecientes.js). Si el mismo equipo ganó varios torneos,
 // sale una sola ventana especial ("¡Doble campeón!"). Abajo dice cuántas veces ha sido campeón y de qué torneos.
 
@@ -17,7 +19,6 @@ const ORO = '#e9c46a', ORO_LUZ = '#fff1c1', ORO_OSC = '#a07a2c'
 const DORADO = `linear-gradient(180deg, ${ORO_LUZ} 0%, ${ORO} 48%, ${ORO_OSC} 100%)`
 const CACHE = 'landing_campeon'
 const CLAVE_CERRADO = 'gm_campeon_cerrado'
-const VUELVE_EN = 24 * 60 * 60 * 1000   // cerrada: vuelve a salir al otro día
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 const NOMBRE_VECES = { 2: 'DOBLE', 3: 'TRIPLE', 4: 'CUÁDRUPLE' }
 
@@ -34,8 +35,9 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .gc-mueve { animation: none !important } }
 `
 
-function leerCerrado() { try { return JSON.parse(window.localStorage.getItem(CLAVE_CERRADO) || 'null') } catch { return null } }
-function guardarCerrado(clave) { try { window.localStorage.setItem(CLAVE_CERRADO, JSON.stringify({ clave, t: Date.now() })) } catch { /* sin almacenamiento */ } }
+// Se guarda solo para esta visita (sessionStorage): al cerrar el navegador o la app y volver a entrar, sale otra vez
+function leerCerrado() { try { return window.sessionStorage.getItem(CLAVE_CERRADO) } catch { return null } }
+function guardarCerrado(clave) { try { window.sessionStorage.setItem(CLAVE_CERRADO, clave) } catch { /* sin almacenamiento */ } }
 const fechaCorta = t => { const d = new Date(t); return `${d.getDate()} ${MESES[d.getMonth()]} ${d.getFullYear()}` }
 
 function Escudo({ url, nombre, size, radio = .24 }) {
@@ -104,12 +106,11 @@ export default function FelicitacionCampeon() {
     return () => { vivo = false; clearTimeout(t) }
   }, [])
 
-  // Se abre un momento después de que se pinta la página (si no la cerró hoy)
+  // Se abre un momento después de que se pinta la página (si no la cerró en esta visita)
   const clave = c?.clave
   useEffect(() => {
     if (!clave) return undefined
-    const cerrado = leerCerrado()
-    if (cerrado && cerrado.clave === clave && Date.now() - cerrado.t < VUELVE_EN) return undefined
+    if (leerCerrado() === clave) return undefined   // ya la cerró en esta visita
     const t = setTimeout(() => setAbierta(true), 1100)
     return () => clearTimeout(t)
   }, [clave])
