@@ -949,7 +949,7 @@ export default function LandingPage({ modo = 'inicio' }) {
 
       {/* ── Hero: oscuro con acento verde ── */}
       <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 90px' : '80px 16px 90px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
-        background: portadaInicio?.top10 ? `radial-gradient(70% 55% at 50% 38%, rgba(140,220,60,.16), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 90px), ${S.bg}` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
+        background: portadaInicio?.top10 ? `radial-gradient(60% 40% at 50% 26%, rgba(200,245,60,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12.5%), linear-gradient(180deg, #10151c 0%, #0b0e12 70%, ${S.bg} 100%)` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
             {/* Portada: la foto de fondo y un degradado oscuro que la funde con el resto de la página (sin borde duro abajo) */}
