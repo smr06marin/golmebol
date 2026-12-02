@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Trophy, Users, Target, Radio, Building2, GraduationCap, ArrowRight, X, MapPin, Megaphone, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react'
+import { Trophy, Radio, Building2, GraduationCap, ArrowRight, X, MapPin, Megaphone, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react'
 import { GiSoccerBall } from 'react-icons/gi'
 import { FaFacebook, FaInstagram, FaTiktok, FaWhatsapp, FaYoutube } from 'react-icons/fa'
 import PatrocinadoresFranja from '../components/PatrocinadoresFranja'
@@ -359,7 +359,6 @@ export default function LandingPage({ modo = 'inicio' }) {
   // Lo último que se vio queda guardado: al volver a entrar la portada se pinta
   // de una (números, torneos, escenarios, patrocinadores) y lo fresco llega
   // detrás y lo reemplaza — antes todo arrancaba vacío hasta terminar las consultas.
-  const [stats, setStats] = useState(() => leerCacheRapido('landing_stats') || { torneos: 0, jugadores: 0, equipos: 0, goles: 0 })
   const [torneos, setTorneos] = useState(() => leerCacheRapido('landing_torneos') || [])
   const [torneosCargados, setTorneosCargados] = useState(() => !!leerCacheRapido('landing_torneos'))
   const [visitasHoy, setVisitasHoy] = useState({}) // { [torneo_id]: cantidad de visitas hoy }
@@ -427,7 +426,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       fetchTorneosActivos(); fetchPartidosVivo(); fetchVisitasHoy(); fetchSiteConfig()
       return
     }
-    fetchStats(); fetchTorneosActivos(); fetchPartidosVivo(); fetchEscenarios(); if (MOSTRAR_ESCUELAS) fetchEscuelas(); fetchVisitasHoy(); fetchConfigInicial(); fetchPatrocinadores()
+    fetchTorneosActivos(); fetchPartidosVivo(); fetchEscenarios(); if (MOSTRAR_ESCUELAS) fetchEscuelas(); fetchVisitasHoy(); fetchConfigInicial(); fetchPatrocinadores()
     registrarVisita('inicio')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -544,31 +543,6 @@ export default function LandingPage({ modo = 'inicio' }) {
       .subscribe()
     return () => { clearTimeout(timer.current); supabase.removeChannel(channel) }
   }, [streamsVivos])
-
-  // Los 4 números de arriba se calculan EN la base (función stats_inicio, ver
-  // migracion_rendimiento_publico.sql) — antes se descargaban todos los
-  // partidos terminados de la plataforma solo para sumar los goles, y eso
-  // crece con cada partido. Si la función todavía no existe, se usa la forma
-  // vieja para que la portada siga funcionando.
-  async function fetchStats() {
-    let nuevo = null
-    const rpc = await supabase.rpc('stats_inicio')
-    if (!rpc.error && rpc.data) {
-      const d = typeof rpc.data === 'string' ? JSON.parse(rpc.data) : rpc.data
-      nuevo = { torneos: d.torneos || 0, jugadores: d.jugadores || 0, equipos: d.equipos || 0, goles: d.goles || 0 }
-    } else {
-      const [{ count: cTorneos }, { count: cJugadores }, { count: cEquipos }, { data: golesData }] = await Promise.all([
-        supabase.from('tournaments').select('id', { count: 'exact', head: true }),
-        supabase.from('players_publico').select('id', { count: 'exact', head: true }),
-        supabase.from('teams').select('id', { count: 'exact', head: true }),
-        supabase.from('matches').select('home_score, away_score').eq('status', 'finished'),
-      ])
-      const goles = (golesData || []).reduce((s, m) => s + (m.home_score || 0) + (m.away_score || 0), 0)
-      nuevo = { torneos: cTorneos || 0, jugadores: cJugadores || 0, equipos: cEquipos || 0, goles }
-    }
-    setStats(nuevo)
-    guardarCacheRapido('landing_stats', nuevo)
-  }
 
   async function fetchTorneosActivos() {
     try { await fetchTorneosActivosInterno() } finally { setTorneosCargados(true) }
@@ -950,7 +924,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       <FelicitacionCampeon/>
 
       {/* ── Hero: oscuro con acento verde ── */}
-      <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 90px' : '80px 16px 90px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
+      <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 48px' : '80px 16px 56px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
         background: portadaInicio?.top10 ? `radial-gradient(60% 40% at 50% 26%, rgba(200,245,60,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12.5%), linear-gradient(180deg, #10151c 0%, #0b0e12 70%, ${S.bg} 100%)` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
@@ -1010,24 +984,6 @@ export default function LandingPage({ modo = 'inicio' }) {
               <BotonAvisos cristal/>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* ── Barra de stats (flotando sobre el hero, como el mockup) ── */}
-      <div style={{ maxWidth: '1120px', margin: '-42px auto 0', padding: '0 16px', position: 'relative', zIndex: 2 }}>
-        <div style={{ background: S.card, border: `1px solid ${S.border}`, borderRadius: '18px', padding: '22px 12px', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,.4)' }}>
-          {[
-            { label: 'Torneos', val: stats.torneos, icon: Trophy },
-            { label: 'Equipos', val: stats.equipos, icon: Users },
-            { label: 'Jugadores', val: stats.jugadores, icon: Users },
-            { label: 'Goles', val: stats.goles, icon: Target },
-          ].map((s, i) => (
-            <div key={i}>
-              <s.icon size={18} color={S.green} style={{ marginBottom: '6px' }}/>
-              <div style={{ fontSize: 'clamp(1.1rem, 4vw, 1.4rem)', fontWeight: 900 }}>{s.val.toLocaleString('es-CO')}</div>
-              <div style={{ fontSize: '.6rem', color: S.muted, textTransform: 'uppercase', letterSpacing: '.05em', marginTop: '2px' }}>{s.label}</div>
-            </div>
-          ))}
         </div>
       </div>
 
