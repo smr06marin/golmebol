@@ -19,7 +19,7 @@ import AsistenteEnVivo from '../../components/AsistenteEnVivo'
 import { disparoDeControl, disparoEsExclusivo, cargaDisparo, apagarDisparo, patrocinadorDeDisparo, patrocinadoresDeControl } from '../../lib/patrocinadorDisparo'
 import PatrocinadoresTorneoOverlay from '../../components/PatrocinadoresTorneoOverlay'
 import EditorLogoPatrocinadorTorneo from '../../components/EditorLogoPatrocinadorTorneo'
-import { derivarEnVivo, derivarColoresUniforme, derivarFaltasYTarjetas, idsPartidosDeStream, partidoActivoDeStream, marcadorTransmision } from '../../lib/liveMatch'
+import { derivarEnVivo, derivarColoresUniforme, derivarFaltasYTarjetas, idsPartidosDeStream, partidoActivoDeStream, marcadorTransmision, esLinkDeVideoSocial, HORAS_LINK_SOCIAL } from '../../lib/liveMatch'
 import { tablasConVivo } from '../../lib/torneoTablas'
 import { useTablasBase } from '../../lib/useTablasBase'
 import { fmtHoraDate } from '../../lib/horaHelpers'
@@ -255,6 +255,7 @@ export default function AdminConfigSitioPage() {
         id: s.id,
         owner_id: s.owner_id || null,
         url: (s.url || '').trim() || null,
+        url_at: s.url_at || null,
         titulo: (s.titulo || '').trim() || null,
         match_id: s.match_id || null,
         match_ids: Array.isArray(s.match_ids) && s.match_ids.length > 0 ? s.match_ids : null,
@@ -490,7 +491,7 @@ export default function AdminConfigSitioPage() {
     if (errLeer) return { ok: false, error: 'No pudimos guardar la transmisión. Revisa tu internet e inténtalo de nuevo.' }
     const enDb = Array.isArray(fila?.en_vivo_streams) ? fila.en_vivo_streams : []
     const registro = {
-      id: nueva.id, owner_id: nueva.owner_id, url: (nueva.url || '').trim() || null, titulo: (nueva.titulo || '').trim() || null,
+      id: nueva.id, owner_id: nueva.owner_id, url: (nueva.url || '').trim() || null, url_at: (nueva.url || '').trim() ? Date.now() : null, titulo: (nueva.titulo || '').trim() || null,
       match_id: null, match_ids: null, torneo_auto: nueva.torneo_auto, cancha_auto: nueva.torneo_auto ? nueva.cancha_auto : null,
       activo: true, repeticion_transmision: false, control_token: nueva.control_token,
     }
@@ -511,7 +512,8 @@ export default function AdminConfigSitioPage() {
     setStreams(s => s.filter(x => x.id !== id))
   }
   function actualizarStream(id, campo, valor) {
-    setStreams(s => s.map(x => x.id === id ? { ...x, [campo]: valor } : x))
+    // url_at: cuándo se pegó el link (en Facebook/Instagram el botón «Ver en vivo» deja de salir después de unas horas)
+    setStreams(s => s.map(x => x.id === id ? { ...x, [campo]: valor, ...(campo === 'url' ? { url_at: Date.now() } : {}) } : x))
   }
 
   // Link de CANAL de YouTube: se consulta si está en vivo (lib/enVivoCanal). La vista
@@ -868,6 +870,12 @@ export default function AdminConfigSitioPage() {
                   <input value={s.url || ''} onChange={e => actualizarStream(s.id, 'url', e.target.value)} style={inp}
                     placeholder="Ej: https://www.youtube.com/@micanal  (o el link de un video en vivo)"/>
                   {s.url && !esCanalYoutube(s.url) && <div style={{ fontSize:'.72rem', color:'#5f6368', marginTop:'5px' }}>Detectado: {NOMBRE_PLATAFORMA[plataforma] || plataforma}</div>}
+                  {s.url && (plataforma === 'facebook' || plataforma === 'instagram') && (esLinkDeVideoSocial(s.url)
+                    ? <div style={{ fontSize:'.74rem', color:'#5f6368', marginTop:'5px', lineHeight:1.45 }}>El botón «Ver en {NOMBRE_PLATAFORMA[plataforma]}» sale en la página de inicio solo mientras el partido se está jugando y hasta {HORAS_LINK_SOCIAL} horas después de pegar este link. En cada transmisión nueva pega el link nuevo.</div>
+                    : <div style={{ marginTop:'6px', padding:'8px 10px', borderRadius:'8px', background:'#fef7e0', border:'1px solid #f9ab00', color:'#7a4f01', fontSize:'.8rem', lineHeight:1.45 }}>
+                        ⚠️ Este es el link de la <b>página o perfil</b>, no el del video. Con este link el botón «Ver en vivo» <b>no sale</b> en la página de inicio, porque no hay forma de saber si estás transmitiendo.
+                        Cuando empieces el en vivo, toca <b>Compartir → Copiar enlace</b> en el video y pégalo aquí.
+                      </div>)}
                   {esCanalYoutube(s.url) && (() => {
                     const est = canalesEnVivo[s.id]
                     const texto = !est ? 'Revisando si tu canal está en vivo…'

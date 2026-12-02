@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Copy, Share2, Smartphone, Monitor, Radio } from 'lucide-react'
+import { esLinkDeVideoSocial } from '../lib/liveMatch'
 
 const AZUL = '#1a73e8'
 const NOMBRES_PASO = ['Dónde transmites', 'Plataforma y link', 'Marcador', '¡Listo!']
@@ -250,6 +251,12 @@ export default function AsistenteEnVivo({ torneos = [], canchasPorTorneo = {}, c
             placeholder={PLACEHOLDER_LINK[primera.id]}/>
           {urlLimpia && !urlValida && <div style={{ color: '#d93025', fontSize: '.8rem', marginTop: '6px' }}>El link debe empezar con https://. Cópialo de nuevo desde la plataforma.</div>}
           {urlLimpia && urlValida && plataforma && <div style={{ color: '#1e8e3e', fontSize: '.8rem', fontWeight: '700', marginTop: '6px' }}>✓ Detectado: {plataforma}</div>}
+          {urlLimpia && urlValida && (plataforma === 'Facebook' || plataforma === 'Instagram') && !esLinkDeVideoSocial(urlLimpia) && (
+          <div style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '8px', background: '#fef7e0', border: '1px solid #f9ab00', color: '#7a4f01', fontSize: '.8rem', lineHeight: 1.45 }}>
+            ⚠️ Este es el link de la <b>página o perfil</b>, no el del video. Con este link el botón «Ver en vivo» <b>no sale</b> en golmebol.com, porque no hay forma de saber si estás transmitiendo.
+            Cuando empieces el en vivo, toca <b>Compartir → Copiar enlace</b> en el video y pégalo aquí.
+          </div>
+          )}
           <div style={{ fontSize: '.78rem', color: '#5f6368', marginTop: '6px', lineHeight: 1.45 }}>
             {(plataforma === 'TikTok' || (!plataforma && primera.id === 'tiktok'))
               ? <>En golmebol.com saldrá un botón <b>«Ver en vivo»</b> que abre TikTok (TikTok no deja mostrar el video dentro de otra página).</>

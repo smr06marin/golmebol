@@ -6,7 +6,7 @@ import { FaFacebook, FaInstagram, FaTiktok, FaWhatsapp, FaYoutube } from 'react-
 import PatrocinadoresFranja from '../components/PatrocinadoresFranja'
 import { digitosWhatsapp } from '../lib/telefonoCo'
 import { supabase } from '../lib/supabase'
-import { derivarEnVivo, extraerGoles, extraerTarjetas, buscarPartidoHermano, marcadorGlobal, derivarColoresUniforme, derivarFaltasYTarjetas, streamTieneMarcador, partidoActivoDeStream, emparejarStreamsPartidos } from '../lib/liveMatch'
+import { derivarEnVivo, extraerGoles, extraerTarjetas, buscarPartidoHermano, marcadorGlobal, derivarColoresUniforme, derivarFaltasYTarjetas, streamTieneMarcador, partidoActivoDeStream, emparejarStreamsPartidos, linkSocialVigente } from '../lib/liveMatch'
 import { registrarVisita } from '../lib/visitas'
 import { usePresenciaSitio } from '../lib/presenciaSitio'
 import { useIntervaloVisible } from '../lib/useIntervaloVisible'
@@ -504,7 +504,8 @@ export default function LandingPage({ modo = 'inicio' }) {
   //  · YouTube (video o canal): se pregunta a /api/yt-video-estado si ese video transmite AHORA; un directo terminado o
   //    programado (sala de espera) no sale.
   //  · Facebook/Instagram: no hay forma de saber si siguen transmitiendo, así que salen únicamente mientras el partido ligado
-  //    a esa transmisión (o el torneo en "torneo_auto") se está jugando.
+  //    a esa transmisión (o el torneo en "torneo_auto") se está jugando, Y si el link es el de un VIDEO en vivo guardado
+  //    hace menos de 6 horas (con el link de la página o el perfil la gente llegaba y no había nada; ver linkSocialVigente).
   const esYouTube = u => /(^|\/\/|\.)(youtube\.com|youtu\.be)/i.test(String(u || ''))
   // Los que vienen de un CANAL ya los confirmó /api/yt-en-vivo (descarta la sala de espera y los directos terminados):
   // se muestran de una. Antes se volvían a revisar con /api/yt-video-estado, y cuando YouTube le mandaba al servidor la
@@ -514,7 +515,7 @@ export default function LandingPage({ modo = 'inicio' }) {
   const clavePartidoStream = streamsResueltos.filter(s => !esYouTube(s.url) && partidoActivoDeStream(s, partidosVivo)).map(s => s.id).join('|')
   const streamsVivos = useMemo(() => {
     const conPartido = clavePartidoStream ? clavePartidoStream.split('|') : []
-    return streamsResueltos.filter(s => esYouTube(s.url) ? (s.deCanal || videosYTVivos[s.id] === true) : conPartido.includes(s.id))
+    return streamsResueltos.filter(s => esYouTube(s.url) ? (s.deCanal || videosYTVivos[s.id] === true) : (conPartido.includes(s.id) && linkSocialVigente(s)))
   }, [streamsResueltos, clavePartidoStream, videosYTVivos])
   const streamsVisibles = streamsVivos
   // Qué transmisión va con cada partido en vivo: el botón "Ver en YouTube / Facebook" sale DENTRO del partido (Partidos de

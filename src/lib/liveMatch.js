@@ -480,6 +480,34 @@ export function emparejarStreamsPartidos(streams, partidosVivo) {
   return { porPartido, porStream }
 }
 
+// ── Facebook / Instagram: ¿de verdad está en vivo? ──
+// Ninguno de los dos deja preguntar si una transmisión sigue en vivo (con YouTube sí se pregunta). Para no mandar a la
+// gente a una página donde no se está transmitiendo nada, el botón "Ver en Facebook / Instagram" solo sale:
+//  · con el link de un VIDEO o de un EN VIVO (no el de la página o el perfil: ese no dice si hay transmisión), y
+//  · si ese link se guardó hace menos de HORAS_LINK_SOCIAL horas (un link viejo es de un en vivo que ya terminó), y
+//  · mientras el partido ligado a esa transmisión se está jugando (eso lo revisa la portada).
+export const HORAS_LINK_SOCIAL = 6
+export function esLinkDeVideoSocial(url) {
+  try {
+    const txt = String(url || '').trim()
+    const u = new URL(/^https?:\/\//i.test(txt) ? txt : 'https://' + txt)
+    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|web\.|mbasic\.)/, '')
+    const ruta = u.pathname.toLowerCase()
+    if (host === 'fb.watch') return ruta.length > 1
+    if (host === 'facebook.com' || host === 'fb.com') {
+      return /\/videos?\/\S|\/live(\/|$)|\/reel\/\S|\/share\/[vr]\/\S|^\/video\.php/.test(ruta)
+        || (ruta.startsWith('/watch') && !!u.searchParams.get('v'))
+    }
+    if (host === 'instagram.com') return /\/live(\/|$)|^\/(reel|reels|tv|p)\/\S/.test(ruta)
+    return true          // otro tipo de link (un reproductor propio, etc.): se deja como estaba
+  } catch { return false }
+}
+export function linkSocialVigente(stream) {
+  if (!esLinkDeVideoSocial(stream?.url)) return false
+  const t = Number(stream?.url_at) || 0
+  return !t || Date.now() - t < HORAS_LINK_SOCIAL * 3600 * 1000
+}
+
 // "YouTube" / "Facebook" / "Instagram" según el link de la transmisión.
 export function plataformaDeStream(url) {
   return /facebook\.com|fb\.watch/i.test(url || '') ? 'Facebook' : /instagram\.com/i.test(url || '') ? 'Instagram' : 'YouTube'
