@@ -776,7 +776,7 @@ export default function PantallaPapel({
 
             </div>
 
-            <div ref={informeRef} style={{ order: 3 }}>
+            <div ref={informeRef} id="gm-papel-informe" style={{ order: 3 }}>
               <Paso n="3" titulo="Informe del árbitro" nota="Cuenta lo que pasó. Es obligatorio si hubo tarjeta roja. Puedes dictarlo con el micrófono."/>
               <InformeArbitral valor={papel.informe} onCambio={v => onPapel(p => ({ ...p, informe: v }))} obligatorio={hayRoja}/>
             </div>

@@ -1877,6 +1877,7 @@ export default function PlanillaRapida({ partido, onClose, onGuardarResultado, v
   const eventosLocal = eventos.filter(e => e.team === 'local')
   const eventosVis = eventos.filter(e => e.team === 'visitante')
   const hayRoja = eventos.some(e => e.tipo === 'red_card')
+  const expulsados = eventos.filter(e => e.tipo === 'red_card').map(e => ({ numero: e.numero, nombre: e.jugadorNombre, equipo: e.team === 'local' ? nombreLocal : nombreVis }))
 
   // Marcador GLOBAL de la llave (goles de este partido + los del hermano ya
   // jugado), en términos de local/visitante de ESTE partido.
@@ -1935,7 +1936,7 @@ export default function PlanillaRapida({ partido, onClose, onGuardarResultado, v
         {mostrarCierre && (
           <ModalCierrePapel
             nombreLocal={nombreLocal} nombreVis={nombreVis} arqueroLocal={arqueroLocal} arqueroVis={arqueroVis}
-            hayRoja={hayRoja} informe={papel.informe} jugadoresLocal={jugadoresLocal} jugadoresVisitante={jugadoresVisitante}
+            hayRoja={hayRoja} expulsados={expulsados} informe={papel.informe} jugadoresLocal={jugadoresLocal} jugadoresVisitante={jugadoresVisitante}
             guardando={guardandoDB} avisoPenales={avisoPenalesPapel}
             onFinalizar={intentarFinalizar} onCerrar={() => setMostrarCierre(false)}
           />
@@ -2024,7 +2025,7 @@ export default function PlanillaRapida({ partido, onClose, onGuardarResultado, v
       {mostrarCierre && (
         <ModalCierrePartido
           nombreLocal={nombreLocal} nombreVis={nombreVis} arqueroLocal={arqueroLocal} arqueroVis={arqueroVis}
-          hayRoja={hayRoja} jugadoresLocal={jugadoresLocal} jugadoresVisitante={jugadoresVisitante}
+          hayRoja={hayRoja} expulsados={expulsados} jugadoresLocal={jugadoresLocal} jugadoresVisitante={jugadoresVisitante}
           guardando={guardandoDB} onFinalizar={intentarFinalizar} onCerrar={() => setMostrarCierre(false)}
           onSeleccionarArquero={seleccionarArquero}
         />

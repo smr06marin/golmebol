@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import AvisoRojaInforme from '../AvisoRojaInforme'
 import { PANEL, BORDE, TEXTO, TEXTO_TENUE, VERDE, ROJO, btnPrimario, btnSecundario } from '../planillaRapida/estilosRapida'
 
 // Último paso de la planilla de papel antes de guardar el resultado. Mismas
@@ -6,7 +7,7 @@ import { PANEL, BORDE, TEXTO, TEXTO_TENUE, VERDE, ROJO, btnPrimario, btnSecundar
 // de cada equipo es OPCIONAL (se elige en el paso 2 de la hoja) y el informe
 // se escribe en el recuadro "INFORME ARBITRAL" de la hoja.
 export default function ModalCierrePapel({
-  nombreLocal, nombreVis, arqueroLocal, arqueroVis, hayRoja, informe,
+  nombreLocal, nombreVis, arqueroLocal, arqueroVis, hayRoja, informe, expulsados = [],
   jugadoresLocal, jugadoresVisitante, guardando, avisoPenales, onFinalizar, onCerrar,
 }) {
   const [mvpId, setMvpId] = useState(null)
@@ -18,6 +19,16 @@ export default function ModalCierrePapel({
 
   const informeOk = !hayRoja || (informe || '').trim().length >= 10
   const puedeFinalizar = informeOk && !!mvpId && !guardando && !avisoPenales
+
+  // Hubo roja y falta el informe: aviso GRANDE que lleva directo al recuadro del informe en la hoja
+  if (hayRoja && !informeOk) {
+    return (
+      <AvisoRojaInforme expulsados={expulsados} textoBoton="IR A ESCRIBIR EL INFORME" onEntendido={() => {
+        onCerrar()
+        setTimeout(() => { try { document.getElementById('gm-papel-informe')?.scrollIntoView({ block: 'center', behavior: 'smooth' }) } catch { /* nada */ } }, 150)
+      }}/>
+    )
+  }
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.9)', zIndex: 800, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>

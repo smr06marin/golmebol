@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import AvisoRojaInforme from '../AvisoRojaInforme'
 import { PANEL, BORDE, TEXTO, TEXTO_TENUE, VERDE, ROJO, btnPrimario, btnSecundario, ESTILO_RESALTE, ANIM_RESALTE, ANIM_RESALTE_ROJO, AMARILLO } from './estilosRapida'
 
 // Último paso antes de guardar el resultado. Es una LISTA DE PASOS: cada paso
@@ -35,9 +36,12 @@ function textoDeSesion(results) {
 const MIN_INFORME = 10
 
 export default function ModalCierrePartido({
-  nombreLocal, nombreVis, arqueroLocal, arqueroVis, hayRoja,
+  nombreLocal, nombreVis, arqueroLocal, arqueroVis, hayRoja, expulsados = [],
   jugadoresLocal, jugadoresVisitante, guardando, onFinalizar, onCerrar, onSeleccionarArquero,
 }) {
+  // Aviso grande al abrir: si hubo roja, primero se explica que el informe es obligatorio
+  const [avisoRoja, setAvisoRoja] = useState(!!hayRoja)
+  const textoInformeRef = useRef(null)
   const [informeTexto, setInformeTexto] = useState('')
   const [mvpId, setMvpId] = useState(null)
   const [pickerArquero, setPickerArquero] = useState(null) // null | 'local' | 'visitante'
@@ -175,6 +179,12 @@ export default function ModalCierrePartido({
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.9)', zIndex: 800, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
       <style>{ESTILO_RESALTE}</style>
+      {avisoRoja && !informeOk && (
+        <AvisoRojaInforme expulsados={expulsados} onEntendido={() => {
+          setAvisoRoja(false)
+          setTimeout(() => { try { refPaso.current.informe?.scrollIntoView({ block: 'center', behavior: 'smooth' }); textoInformeRef.current?.focus({ preventScroll: true }) } catch { /* nada */ } }, 120)
+        }}/>
+      )}
       <div style={{ background: PANEL, borderRadius: '18px 18px 0 0', padding: '18px 16px 16px', width: '100%', maxWidth: '480px', maxHeight: '92dvh', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
         <div style={{ fontSize: '1rem', fontWeight: '800', color: TEXTO, textAlign: 'center' }}>🏁 Finalizar partido</div>
         <div style={{ fontSize: '.72rem', fontWeight: '700', textAlign: 'center', margin: '4px 0 12px', color: puedeFinalizar ? '#7CFFB2' : '#ffe066' }}>
@@ -231,7 +241,7 @@ export default function ModalCierrePartido({
                 </div>
               )}
               {errorVoz && <div style={{ fontSize: '.72rem', color: '#ffb4ab', background: 'rgba(217,48,37,.15)', borderRadius: '8px', padding: '7px 9px', marginBottom: '8px', fontWeight: '700', lineHeight: 1.3 }}>⚠️ {errorVoz}</div>}
-              <textarea value={informeTexto} onChange={e => onEditar(e.target.value)} rows={4}
+              <textarea ref={textoInformeRef} value={informeTexto} onChange={e => onEditar(e.target.value)} rows={4}
                 placeholder="Ej.: Expulsado el #7 de Los Tigres, minuto 14, por agredir a un rival."
                 style={{ width: '100%', boxSizing: 'border-box', padding: '10px', borderRadius: '10px', border: `1px solid ${escuchando ? ROJO : BORDE}`, background: '#0d1117', color: TEXTO, fontSize: '.88rem', outline: 'none', resize: 'vertical', fontFamily: 'inherit' }}/>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '5px', gap: '8px' }}>

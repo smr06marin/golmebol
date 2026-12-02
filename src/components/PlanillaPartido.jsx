@@ -16,6 +16,7 @@ import { necesitaPreguntarPenales, filasParaGuardar, normalizarGanador, sumarGlo
 import { prepararAlarma, sonarAlarmaUnaVez, detenerVibracion, usePantallaEncendida } from '../lib/alarmaTiempo'
 import { useCierreAutomatico, guardarInformeCierreAuto, calcularFinTiempoSnap, registrarPlanillaAbierta } from '../lib/cierreAutomatico'
 import { BotonTransferencia } from './CobrosCancha'
+import AvisoRojaInforme from './AvisoRojaInforme'
 
 const AZUL = '#1a3a8a'
 const ROJO = '#d93025'
@@ -746,6 +747,7 @@ export default function PlanillaPartido({ partido, onClose, onGuardarResultado, 
   // Informe del partido (obligatorio con roja o partido terminado antes de tiempo)
   const [showInforme,      setShowInforme]      = useState(null) // { motivo, continuar:'mvp'|null, continuarEspecial:info|null }
   const [informeTipo,      setInformeTipo]      = useState('')
+  const [avisoRojaInforme, setAvisoRojaInforme] = useState(false)   // aviso grande: hubo roja → falta el informe
   const [informeTexto,     setInformeTexto]     = useState('')
   const [informeGuardado,  setInformeGuardado]  = useState(false)
   const [guardandoInforme, setGuardandoInforme] = useState(false)
@@ -1855,7 +1857,7 @@ export default function PlanillaPartido({ partido, onClose, onGuardarResultado, 
     const hayRoja = [...jugadoresLocal, ...jugadoresVisitante].some(j => j.roja)
     if (hayRoja && !informeGuardado) {
       if (!informeTipo) setInformeTipo('roja')
-      setShowInforme({ motivo: 'roja', continuar: 'mvp' })
+      setAvisoRojaInforme(true)      // primero el aviso GRANDE; su botón abre el informe
       return
     }
     abrirMVP()
@@ -2585,6 +2587,12 @@ export default function PlanillaPartido({ partido, onClose, onGuardarResultado, 
             </button>
           </div>
         </div>
+      )}
+
+      {avisoRojaInforme && (
+        <AvisoRojaInforme
+          expulsados={[...jugadoresLocal.filter(j => j.roja).map(j => ({ numero: j.numero, nombre: j.nombre, equipo: partido.home?.name })), ...jugadoresVisitante.filter(j => j.roja).map(j => ({ numero: j.numero, nombre: j.nombre, equipo: partido.away?.name }))]}
+          onEntendido={() => { setAvisoRojaInforme(false); setShowInforme({ motivo: 'roja', continuar: 'mvp' }) }}/>
       )}
 
       {/* INFORME DEL PARTIDO — obligatorio con roja o partido terminado antes */}
