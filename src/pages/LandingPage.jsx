@@ -20,6 +20,8 @@ import PartidosDelDia from '../components/PartidosDelDia'
 import FelicitacionCampeon from '../components/FelicitacionCampeon'
 import PortadaTop10 from '../components/PortadaTop10'
 import TituloSeccion, { FD, FC } from '../components/TituloSeccion'
+import { FondoEstadio, Balon, Cancha, Revelar } from '../components/InicioEfectos'
+import { vibrar } from '../lib/efectos'
 import BotonTransmision from '../components/BotonTransmision'
 import { urlMini, alFallarMini, urlImagenReducida } from '../lib/imagenMini'
 import { ubicacionDeTorneo, textoUbicacion, claveTexto, tituloSiGrita } from '../lib/ubicaciones'
@@ -387,6 +389,7 @@ export default function LandingPage({ modo = 'inicio' }) {
     return () => clearTimeout(t)
   }, [soloTorneos, location.state])
   const vivoRef = useRef(null)
+  const heroRef = useRef(null)   // la portada: ahí rebota el balón
 
   // Arrastrar con el mouse para mover el carrusel de torneos en PC — en
   // celular ya se mueve con el dedo (scroll táctil nativo), pero en
@@ -883,6 +886,13 @@ export default function LandingPage({ modo = 'inicio' }) {
           .gm-portada-movil { display: block }
         }
         @keyframes gm-fadein { from { opacity: 0 } to { opacity: 1 } }
+        /* Botones de juego: un brillo que pasa cada tanto y se hunden al tocarlos */
+        @keyframes gmBrillo { 0% { transform: translateX(-160%) skewX(-20deg) } 55%, 100% { transform: translateX(360%) skewX(-20deg) } }
+        .gm-brillo { position: relative; overflow: hidden }
+        .gm-brillo::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.6), transparent); animation: gmBrillo 3.8s ease-in-out infinite; pointer-events: none }
+        .gm-hover { transition: transform .12s ease, filter .15s ease }
+        .gm-hover:active { transform: scale(.95) }
+        @media (prefers-reduced-motion: reduce) { .gm-brillo::after { animation: none; display: none } }
         .gm-fade { animation: gm-fadein 1s ease }
         /* Header en celulares angostos (≈360px): que INGRESAR y ADMIN siempre quepan sin correr la pantalla */
         .gm-hdr-in { padding: 12px 16px; gap: 10px }
@@ -911,7 +921,7 @@ export default function LandingPage({ modo = 'inicio' }) {
             </div>
           </div>
           <div className="gm-hdr-btns" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button className="gm-hover gm-hdr-ing" onClick={() => navigate('/jugador/login')} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 20px', borderRadius: '10px', border: 'none', background: S.green, color: '#10160a', fontFamily: FC, fontSize: '.98rem', fontWeight: 700, letterSpacing: '.1em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            <button className="gm-hover gm-hdr-ing gm-brillo" onClick={() => { vibrar(); navigate('/jugador/login') }} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 20px', borderRadius: '10px', border: 'none', background: S.green, color: '#10160a', fontFamily: FC, fontSize: '.98rem', fontWeight: 700, letterSpacing: '.1em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
               <ArrowRight size={15}/> INGRESAR
             </button>
             <button className="gm-hover gm-hdr-adm" onClick={() => navigate('/login')} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,.22)', background: 'transparent', color: '#fff', fontFamily: FC, fontSize: '.92rem', fontWeight: 700, letterSpacing: '.1em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
@@ -926,7 +936,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       <FelicitacionCampeon/>
 
       {/* ── Hero: oscuro con acento verde ── */}
-      <div className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 48px' : '80px 16px 56px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
+      <div ref={heroRef} className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 124px' : '80px 16px 124px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
         background: portadaInicio?.top10 ? `radial-gradient(60% 40% at 50% 26%, rgba(200,245,60,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12.5%), linear-gradient(180deg, #10151c 0%, #0b0e12 70%, ${S.bg} 100%)` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
@@ -941,6 +951,10 @@ export default function LandingPage({ modo = 'inicio' }) {
             <div style={{ position: 'absolute', top: '-60px', right: '-40px', width: '280px', height: '280px', borderRadius: '50%', border: `1px solid ${S.border}`, opacity: .5 }}/>
           </>
         )}
+        {/* Luces de estadio que barren el fondo y chispas (se mueven con el dedo) */}
+        <FondoEstadio/>
+        {/* Balón que se puede patear: minijuego de dominadas */}
+        {!soloTorneos && <><Cancha/><Balon contenedor={heroRef}/></>}
         {/* Síguenos: las redes de Golmebol, arriba de la portada */}
         <nav className="gm-redes" aria-label="Redes sociales de Golmebol">
           <span className="gm-redes-tit">SÍGUENOS</span>
@@ -1159,12 +1173,12 @@ export default function LandingPage({ modo = 'inicio' }) {
       {!soloTorneos && (<>
       {/* ── Partidos (hoy / por día) con los que están en vivo ya incluidos; "VER EN VIVO" del inicio baja hasta acá ── */}
       <div ref={vivoRef}>
-        <PartidosDelDia partidosVivo={partidosVivo} onVerDetalleVivo={setDetalleVivoId} senalVivo={senalVivo} streamPorPartido={emparejados.porPartido}/>
+        <Revelar><PartidosDelDia partidosVivo={partidosVivo} onVerDetalleVivo={setDetalleVivoId} senalVivo={senalVivo} streamPorPartido={emparejados.porPartido}/></Revelar>
       </div>
 
       {/* ── Escenarios / Escuelas ── */}
       {(escenarios.length > 0 || escuelas.length > 0) && (
-        <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
+        <Revelar style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
         <TituloSeccion etiqueta="Reservas en línea" titulo="Reserva tu cancha" sub="Elige la cancha, el día y la hora desde tu celular."/>
         <div style={{ display: 'grid', gridTemplateColumns: escenarios.length > 0 && escuelas.length > 0 ? 'repeat(auto-fit, minmax(260px, 1fr))' : '1fr', gap: '16px' }}>
           {escenarios.length > 0 && (() => {
@@ -1189,7 +1203,7 @@ export default function LandingPage({ modo = 'inicio' }) {
                       </span>
                     ))}
                   </div>
-                  <button className="gm-hover" onClick={() => navigate('/escenarios')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', minHeight: '50px', background: S.green, border: 'none', borderRadius: '12px', color: '#10160a', fontFamily: FC, fontSize: '1.05rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', cursor: 'pointer', padding: '0 20px' }}>
+                  <button className="gm-hover gm-brillo" onClick={() => { vibrar(); navigate('/escenarios') }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', minHeight: '50px', background: S.green, border: 'none', borderRadius: '12px', color: '#10160a', fontFamily: FC, fontSize: '1.05rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', cursor: 'pointer', padding: '0 20px' }}>
                     Reservar cancha <ArrowRight size={18}/>
                   </button>
                   {fotos.length > 1 && (
@@ -1217,11 +1231,11 @@ export default function LandingPage({ modo = 'inicio' }) {
             </div>
           )}
         </div>
-        </div>
+        </Revelar>
       )}
 
       {/* ── Para organizadores y dueños de canchas: una franja corta; cada botón abre el chat con Golmebol con el tema elegido ── */}
-      <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
+      <Revelar style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
         <div style={{ position: 'relative', overflow: 'hidden', borderRadius: '20px', border: `1px solid ${S.border}`, padding: '26px 22px 22px',
           background: `radial-gradient(80% 120% at 100% 0%, rgba(200,245,60,.12), transparent 60%), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 12.5%), linear-gradient(160deg, ${S.card}, ${S.bg2})` }}>
           <TituloSeccion etiqueta="Trabaja con Golmebol" titulo="¿Organizas torneos o tienes cancha?" sub="Tablas, resultados en vivo y carnets para tu torneo, o reservas desde el celular para tu cancha. Te respondemos por el chat."/>
@@ -1230,7 +1244,7 @@ export default function LandingPage({ modo = 'inicio' }) {
               { tema: 'organizador', texto: 'Organizar mi torneo', solido: true },
               { tema: 'escenario', texto: 'Sistema de reservas', solido: false },
             ].map(b => (
-              <button key={b.tema} type="button" className="gm-hover" onClick={() => window.dispatchEvent(new CustomEvent('gm-abrir-chat-publico', { detail: { tema: b.tema } }))}
+              <button key={b.tema} type="button" className={b.solido ? 'gm-hover gm-brillo' : 'gm-hover'} onClick={() => vibrar() || window.dispatchEvent(new CustomEvent('gm-abrir-chat-publico', { detail: { tema: b.tema } }))}
                 style={{ flex: '1 1 200px', minHeight: '50px', padding: '0 18px', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
                   fontFamily: FC, fontSize: '1.02rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase',
                   border: b.solido ? 'none' : '1px solid rgba(255,255,255,.22)', background: b.solido ? S.green : 'transparent', color: b.solido ? '#10160a' : '#fff' }}>
@@ -1239,10 +1253,10 @@ export default function LandingPage({ modo = 'inicio' }) {
             ))}
           </div>
         </div>
-      </div>
+      </Revelar>
 
       {/* ── Patrocinadores oficiales: franja discreta con logo y número de contacto (se gestionan en /admin/patrocinadores) ── */}
-      <PatrocinadoresFranja patrocinadores={patrocinadores} onSelect={setPatroDetalle} S={S}/>
+      <Revelar><PatrocinadoresFranja patrocinadores={patrocinadores} onSelect={setPatroDetalle} S={S}/></Revelar>
 
       </>)}
 

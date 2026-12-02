@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { X, ArrowRight } from 'lucide-react'
 import FotoEncuadrada from './FotoEncuadrada'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
+import { vibrar } from '../lib/efectos'
 
 // ── Portada del inicio: TOP 10 de JUGADORES, ARQUEROS y EQUIPOS (estilo "foto de plantel") ────────────
 // Arriba un menú (Jugadores · Arqueros · Equipos): al TOCAR una opción cambia la lista, con una línea verde que se
@@ -33,6 +34,8 @@ const CSS = `
 .gt-modal::-webkit-scrollbar { display: none }
 @keyframes gtLlena { from { transform: scaleX(0) } to { transform: scaleX(1) } }
 @keyframes gtLuz { 0%,100% { opacity: .75 } 50% { opacity: 1 } }
+@keyframes gtBarrido { 0% { transform: translateX(-120%) skewX(-20deg); opacity: .95 } 100% { transform: translateX(420%) skewX(-20deg); opacity: .6 } }
+@keyframes gtDestello { 0% { opacity: .9 } 100% { opacity: 0 } }
 .gt-fila::-webkit-scrollbar { display: none }
 .gt-col { transition: transform .4s cubic-bezier(.2,.8,.2,1), filter .35s ease; -webkit-tap-highlight-color: transparent }
 .gt-col:focus-visible, .gt-tab:focus-visible { outline: 2px solid ${LIMA}; outline-offset: 2px }
@@ -56,12 +59,14 @@ function Columna({ j, i, elegido, hayElegido, ancho, alto, onClick }) {
   const mascara = 'linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%)'
   const esEquipo = j.tipo === 'equipo'
   return (
-    <button type="button" onClick={onClick} className="gt-col" aria-pressed={elegido} aria-label={`Puesto ${j.puesto}: ${j.nombre}, media ${j.media}. Ver sus números`}
+    <button type="button" onClick={e => { vibrar(10); onClick(e) }} className="gt-col" aria-pressed={elegido} aria-label={`Puesto ${j.puesto}: ${j.nombre}, media ${j.media}. Ver sus números`}
+      onPointerMove={e => { if (e.pointerType !== 'mouse') return; const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - .5) * 18}deg`); e.currentTarget.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - .5) * 12}deg`) }}
+      onPointerLeave={e => { e.currentTarget.style.setProperty('--rx', '0deg'); e.currentTarget.style.setProperty('--ry', '0deg') }}
       style={{ position: 'relative', flex: '0 0 auto', width: ancho, height: alto + 56, padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: '#fff',
         scrollSnapAlign: 'start', transform: elegido ? 'translateY(-12px)' : 'none', zIndex: elegido ? 2 : 1,
         filter: hayElegido && !elegido ? 'grayscale(.7) brightness(.42)' : 'none',
         animation: `gtEntra .6s cubic-bezier(.2,.8,.2,1) ${.05 * i}s both` }}>
-      <span style={{ position: 'absolute', left: 0, top: 0, width: ancho, height: alto, WebkitMaskImage: mascara, maskImage: mascara }}>
+      <span style={{ position: 'absolute', left: 0, top: 0, width: ancho, height: alto, WebkitMaskImage: mascara, maskImage: mascara, transform: 'perspective(500px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))', transition: 'transform .18s ease-out' }}>
         {esEquipo
           ? <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: alto * .14, background: 'linear-gradient(180deg, #232a35, #151a21)' }}><Escudo url={j.escudo} nombre={j.nombre} size={Math.round(ancho * .7)}/></span>
           : j.foto
@@ -69,6 +74,7 @@ function Columna({ j, i, elegido, hayElegido, ancho, alto, onClick }) {
             : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1a1f26', fontFamily: FD, fontSize: ancho * .4, color: '#39414d' }}>{iniciales(j.nombre)}</span>}
       </span>
       {elegido && <span aria-hidden="true" style={{ position: 'absolute', left: '12%', right: '12%', top: alto - 6, height: 2, borderRadius: 2, background: LIMA, boxShadow: `0 0 14px ${LIMA}` }}/>}
+      {elegido && <span aria-hidden="true" className="gt-mueve" style={{ position: 'absolute', inset: 0, height: alto, background: `radial-gradient(60% 50% at 50% 40%, ${LIMA}66, transparent 70%)`, pointerEvents: 'none', animation: 'gtDestello .6s ease-out both' }}/>}
       <span style={{ position: 'absolute', left: 0, right: 0, top: alto - 30, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <span style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
           <span style={{ fontFamily: FD, fontSize: '.95rem', color: j.puesto === 1 ? ORO : 'rgba(255,255,255,.45)', letterSpacing: '.04em' }}>{dosCifras(j.puesto)}</span>
@@ -159,7 +165,7 @@ function Menu({ cats, activa, onElegir, grande }) {
       {cats.map((c, i) => {
         const act = c.id === activa
         return (
-          <button key={c.id} type="button" role="tab" aria-selected={act} onClick={() => onElegir(c.id)} className="gt-tab"
+          <button key={c.id} type="button" role="tab" aria-selected={act} onClick={() => { vibrar(8); onElegir(c.id) }} className="gt-tab"
             style={{ position: 'relative', display: 'flex', alignItems: 'baseline', gap: 7, padding: grande ? '10px 22px 12px' : '9px 13px 11px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit',
               color: act ? '#fff' : 'rgba(255,255,255,.45)' }}>
             <span style={{ fontFamily: FD, fontSize: grande ? '.95rem' : '.82rem', letterSpacing: '.06em', color: act ? LIMA : 'rgba(255,255,255,.3)', transition: 'color .25s' }}>{dosCifras(i + 1)}</span>
@@ -226,12 +232,14 @@ export default function PortadaTop10({ datos, jugadores }) {
       {cats.length > 1 && <div style={{ position: 'relative' }}><Menu cats={cats} activa={cat.id} onElegir={cambiarCategoria} grande={grande}/></div>}
 
       {/* La franja: key = categoría, así al cambiar vuelve a entrar con la animación */}
-      <div key={cat.id} style={{ position: 'relative', marginTop: grande ? 18 : 12 }}>
+      <div key={cat.id} style={{ position: 'relative', margin: grande ? '18px 0 0' : '12px -16px 0', overflow: 'hidden' }}>
+        {/* Barrido verde al cambiar de lista (como el cambio de pantalla de un juego) */}
+        <span aria-hidden="true" className="gt-mueve" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '26%', zIndex: 3, pointerEvents: 'none', background: `linear-gradient(90deg, transparent, ${LIMA}cc, transparent)`, mixBlendMode: 'screen', animation: 'gtBarrido .8s cubic-bezier(.2,.8,.2,1) both' }}/>
         <span aria-hidden="true" className="gt-mueve" style={{ position: 'absolute', left: grande ? '6%' : 0, right: grande ? '6%' : 0, top: '8%', height: '34%',
           background: `linear-gradient(90deg, transparent, ${LIMA}40 15%, ${LIMA}66 50%, ${LIMA}40 85%, transparent)`, animation: 'gtLuz 4s ease-in-out infinite' }}/>
         <div ref={fila} className="gt-fila"
           style={{ position: 'relative', display: 'flex', justifyContent: grande ? 'center' : 'flex-start', overflowX: grande ? 'visible' : 'auto', scrollSnapType: grande ? 'none' : 'x mandatory',
-            margin: grande ? 0 : '0 -16px', paddingTop: 14, scrollbarWidth: 'none' }}>
+            margin: 0, paddingTop: 14, scrollbarWidth: 'none' }}>
           {cat.lista.map((j, i) => (
             <Columna key={j.id} j={j} i={i} elegido={sel === j.id} hayElegido={!!elegido} ancho={W} alto={H} onClick={e => elegir(j, e.currentTarget)}/>
           ))}
