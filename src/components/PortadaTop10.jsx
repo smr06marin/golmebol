@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { X, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { X, ArrowRight } from 'lucide-react'
 import FotoEncuadrada from './FotoEncuadrada'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
 
 // ── Portada del inicio: TOP 10 de JUGADORES, ARQUEROS y EQUIPOS (estilo "foto de plantel") ────────────
-// Tres páginas que se DESLIZAN de lado (como un carrusel). Para que se note que hay más: arriba van las pestañas
-// "Jugadores · Arqueros · Equipos", el borde de la página siguiente se asoma por el lado, abajo hay puntos y el
-// texto "Desliza para ver …", y al entrar la página hace un pequeño amago de moverse (una sola vez por visita).
-// En cada página: los 5 primeros en una franja grande (fotos encuadradas en la cara que se funden con el fondo)
-// y del 6 al 10 en una fila más chica. Al tocar a cualquiera, su foto sube y abajo sale TODO lo que forma su media.
+// Arriba un menú (Jugadores · Arqueros · Equipos): al TOCAR una opción cambia la lista, con una línea verde que se
+// desliza hasta la opción elegida. Debajo, los 10 en UNA sola franja continua: las fotos (o escudos) aparecen suaves
+// desde arriba y se funden con el fondo abajo, donde va solo el puesto, la media y el nombre. En el celular se ven
+// 5 a lo ancho y la franja se desliza con el dedo para ver los otros 5. Al tocar a uno, su foto sube, los demás se
+// apagan y se abre una VENTANA EMERGENTE encima de todo (no agranda la página) con TODO lo que forma su media.
 // Los datos vienen ya listos en site_config.portada_inicio.top10 (ver lib/topMedia.js): no hace consultas.
 
 const LIMA = '#c8f53c', LIMA2 = '#8fd13a', ORO = '#f2cf6b'
@@ -20,21 +21,23 @@ const iniciales = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2)
 const dosCifras = n => String(n).padStart(2, '0')
 
 const CATEGORIAS = [
-  { id: 'jugadores', titulo: 'Jugadores', icono: '⚽', quienes: 'jugadores de campo' },
-  { id: 'arqueros',  titulo: 'Arqueros',  icono: '🧤', quienes: 'arqueros' },
-  { id: 'equipos',   titulo: 'Equipos',   icono: '🛡️', quienes: 'equipos' },
+  { id: 'jugadores', titulo: 'Jugadores', quienes: 'jugadores de campo' },
+  { id: 'arqueros',  titulo: 'Arqueros',  quienes: 'arqueros' },
+  { id: 'equipos',   titulo: 'Equipos',   quienes: 'equipos' },
 ]
 
 const CSS = `
-@keyframes gtEntra { from { opacity: 0; transform: translateY(20px) } to { opacity: 1; transform: none } }
-@keyframes gtPanel { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+@keyframes gtEntra { from { opacity: 0; transform: translateY(22px) } to { opacity: 1; transform: none } }
+@keyframes gtPanel { from { opacity: 0; transform: translateY(24px) scale(.97) } to { opacity: 1; transform: none } }
+@keyframes gtFondo { from { opacity: 0 } to { opacity: 1 } }
+.gt-modal::-webkit-scrollbar { display: none }
 @keyframes gtLlena { from { transform: scaleX(0) } to { transform: scaleX(1) } }
 @keyframes gtLuz { 0%,100% { opacity: .75 } 50% { opacity: 1 } }
-@keyframes gtFlecha { 0%,100% { transform: translateX(0) } 50% { transform: translateX(5px) } }
-.gt-pager::-webkit-scrollbar { display: none }
+.gt-fila::-webkit-scrollbar { display: none }
 .gt-col { transition: transform .4s cubic-bezier(.2,.8,.2,1), filter .35s ease; -webkit-tap-highlight-color: transparent }
 .gt-col:focus-visible, .gt-tab:focus-visible { outline: 2px solid ${LIMA}; outline-offset: 2px }
-@media (hover: hover) { .gt-col:hover { filter: brightness(1.12) !important } }
+.gt-tab { -webkit-tap-highlight-color: transparent; transition: color .25s ease }
+@media (hover: hover) { .gt-col:hover { filter: brightness(1.12) !important } .gt-tab:hover { color: #fff !important } }
 @media (prefers-reduced-motion: reduce) { .gt-mueve { animation: none !important } }
 `
 
@@ -48,65 +51,59 @@ function Escudo({ url, nombre, size }) {
   )
 }
 
-// Del 1 al 5: columna grande de la franja
+// Una columna de la franja (un jugador, arquero o equipo)
 function Columna({ j, i, elegido, hayElegido, ancho, alto, onClick }) {
   const mascara = 'linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%)'
   const esEquipo = j.tipo === 'equipo'
   return (
     <button type="button" onClick={onClick} className="gt-col" aria-pressed={elegido} aria-label={`Puesto ${j.puesto}: ${j.nombre}, media ${j.media}. Ver sus números`}
-      style={{ position: 'relative', flex: '0 0 auto', width: ancho, height: alto + 54, padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: '#fff',
-        transform: elegido ? 'translateY(-12px)' : 'none', zIndex: elegido ? 2 : 1, filter: hayElegido && !elegido ? 'grayscale(.7) brightness(.42)' : 'none',
-        animation: `gtEntra .7s cubic-bezier(.2,.8,.2,1) ${.06 * i}s both` }}>
+      style={{ position: 'relative', flex: '0 0 auto', width: ancho, height: alto + 56, padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: '#fff',
+        scrollSnapAlign: 'start', transform: elegido ? 'translateY(-12px)' : 'none', zIndex: elegido ? 2 : 1,
+        filter: hayElegido && !elegido ? 'grayscale(.7) brightness(.42)' : 'none',
+        animation: `gtEntra .6s cubic-bezier(.2,.8,.2,1) ${.05 * i}s both` }}>
       <span style={{ position: 'absolute', left: 0, top: 0, width: ancho, height: alto, WebkitMaskImage: mascara, maskImage: mascara }}>
         {esEquipo
-          ? <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: alto * .16, background: 'linear-gradient(180deg, #232a35, #151a21)' }}><Escudo url={j.escudo} nombre={j.nombre} size={Math.round(ancho * .72)}/></span>
+          ? <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: alto * .14, background: 'linear-gradient(180deg, #232a35, #151a21)' }}><Escudo url={j.escudo} nombre={j.nombre} size={Math.round(ancho * .7)}/></span>
           : j.foto
             ? <FotoEncuadrada url={j.foto} alt={j.nombre} ancho={ancho} alto={alto} caraAlto={0.3} ojosY={0.42}/>
             : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1a1f26', fontFamily: FD, fontSize: ancho * .4, color: '#39414d' }}>{iniciales(j.nombre)}</span>}
       </span>
       {elegido && <span aria-hidden="true" style={{ position: 'absolute', left: '12%', right: '12%', top: alto - 6, height: 2, borderRadius: 2, background: LIMA, boxShadow: `0 0 14px ${LIMA}` }}/>}
       <span style={{ position: 'absolute', left: 0, right: 0, top: alto - 30, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-          <span style={{ fontFamily: FD, fontSize: '.9rem', color: j.puesto === 1 ? ORO : 'rgba(255,255,255,.45)' }}>{dosCifras(j.puesto)}</span>
-          <span style={{ fontFamily: FD, fontSize: ancho > 95 ? '2rem' : '1.65rem', lineHeight: 1, color: elegido ? LIMA : '#fff' }}>{j.media}</span>
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
+          <span style={{ fontFamily: FD, fontSize: '.95rem', color: j.puesto === 1 ? ORO : 'rgba(255,255,255,.45)', letterSpacing: '.04em' }}>{dosCifras(j.puesto)}</span>
+          <span style={{ fontFamily: FD, fontSize: ancho > 95 ? '2rem' : '1.7rem', lineHeight: 1, color: elegido ? LIMA : '#fff' }}>{j.media}</span>
         </span>
-        <span style={{ maxWidth: ancho - 6, marginTop: 4, fontSize: ancho > 95 ? '.72rem' : '.62rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: elegido ? LIMA : 'rgba(255,255,255,.78)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {j.tipo === 'equipo' ? j.nombre : corto(j.nombre)}
+        <span style={{ maxWidth: ancho - 8, marginTop: 4, fontSize: ancho > 95 ? '.72rem' : '.64rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: elegido ? LIMA : 'rgba(255,255,255,.78)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {esEquipo ? j.nombre : corto(j.nombre)}
         </span>
       </span>
     </button>
   )
 }
 
-// Del 6 al 10: fila chica
-function Mini({ j, elegido, hayElegido, onClick }) {
-  const esEquipo = j.tipo === 'equipo'
-  return (
-    <button type="button" onClick={onClick} className="gt-col" aria-pressed={elegido} aria-label={`Puesto ${j.puesto}: ${j.nombre}, media ${j.media}. Ver sus números`}
-      style={{ minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 2px', border: 'none', borderRadius: 12, background: elegido ? 'rgba(200,245,60,.08)' : 'none', color: '#fff', cursor: 'pointer', fontFamily: 'inherit',
-        filter: hayElegido && !elegido ? 'grayscale(.6) brightness(.5)' : 'none' }}>
-      <span style={{ position: 'relative', width: 40, height: 40, borderRadius: esEquipo ? 10 : '50%', overflow: 'hidden', background: '#1a1f26', boxShadow: elegido ? `0 0 0 2px ${LIMA}` : '0 0 0 1px rgba(255,255,255,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        {esEquipo ? <Escudo url={j.escudo} nombre={j.nombre} size={40}/> : j.foto ? <FotoEncuadrada url={j.foto} alt={j.nombre} ancho={40} alto={40} caraAlto={0.55} ojosY={0.44}/> : <span style={{ fontFamily: FD, fontSize: '1rem', color: '#4b5563' }}>{iniciales(j.nombre)}</span>}
-      </span>
-      <span style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
-        <span style={{ fontFamily: FD, fontSize: '.78rem', color: 'rgba(255,255,255,.45)' }}>{dosCifras(j.puesto)}</span>
-        <span style={{ fontFamily: FD, fontSize: '1.15rem', lineHeight: 1, color: elegido ? LIMA : '#fff' }}>{j.media}</span>
-      </span>
-      <span style={{ maxWidth: '100%', fontSize: '.58rem', fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'rgba(255,255,255,.62)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.tipo === 'equipo' ? j.nombre : corto(j.nombre)}</span>
-    </button>
-  )
-}
-
-// El panel con el por qué de la media
+// La ventana emergente con el por qué de la media (encima de todo; se cierra con la X, tocando afuera o con Esc)
 function Detalle({ j, quienes, onCerrar, onVer }) {
   const esEquipo = j.tipo === 'equipo'
-  const fuerte = [...j.partes].sort((a, b) => b.p * b.peso - a.p * a.peso)[0]
-  return (
-    <div key={j.id} style={{ position: 'relative', margin: '16px auto 0', maxWidth: 560, textAlign: 'left', padding: '18px 18px 16px', borderRadius: 18,
-      background: 'linear-gradient(180deg, rgba(22,27,34,.94), rgba(13,16,21,.96))', border: '1px solid rgba(255,255,255,.09)', borderTop: `2px solid ${LIMA}`,
-      WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)', animation: 'gtPanel .4s cubic-bezier(.2,.8,.2,1) both' }}>
-      <button type="button" onClick={onCerrar} aria-label="Cerrar" style={{ position: 'absolute', top: 12, right: 12, width: 36, height: 36, borderRadius: '50%', border: '1px solid rgba(255,255,255,.14)', background: 'transparent', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-        <X size={18}/>
+  const fuerte = [...j.partes].sort((a, b) => b.p * b.peso - a.p * a.peso)[0]   // lo que más aporta a su media
+  const cerrarRef = useRef(onCerrar)
+  useEffect(() => { cerrarRef.current = onCerrar })
+  useEffect(() => {
+    const antes = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const k = e => { if (e.key === 'Escape') cerrarRef.current() }
+    window.addEventListener('keydown', k)
+    return () => { document.body.style.overflow = antes; window.removeEventListener('keydown', k) }
+  }, [])
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={`${j.nombre}: media ${j.media}`} onClick={onCerrar}
+      style={{ position: 'fixed', inset: 0, zIndex: 1500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom))',
+        background: 'rgba(4,6,8,.74)', WebkitBackdropFilter: 'blur(6px)', backdropFilter: 'blur(6px)', animation: 'gtFondo .25s ease both', color: '#fff', fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" }}>
+    <div className="gt-modal" onClick={e => e.stopPropagation()} style={{ position: 'relative', width: '100%', maxWidth: 480, maxHeight: '100%', overflowY: 'auto', scrollbarWidth: 'none', textAlign: 'left', padding: '20px 18px 16px', borderRadius: 20,
+      background: 'linear-gradient(180deg, #161c25, #0e1217)', border: '1px solid rgba(255,255,255,.1)', borderTop: `2px solid ${LIMA}`, boxShadow: `0 30px 80px -20px #000, 0 0 50px -24px ${LIMA}66`,
+      animation: 'gtPanel .4s cubic-bezier(.2,.8,.2,1) both' }}>
+      <button type="button" onClick={onCerrar} aria-label="Cerrar" style={{ position: 'absolute', top: 12, right: 12, width: 40, height: 40, borderRadius: '50%', border: '1px solid rgba(255,255,255,.18)', background: 'rgba(255,255,255,.08)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+        <X size={20}/>
       </button>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, paddingRight: 40 }}>
         <div style={{ flexShrink: 0, textAlign: 'center' }}>
@@ -119,7 +116,7 @@ function Detalle({ j, quienes, onCerrar, onVer }) {
           <div style={{ fontSize: '1.2rem', fontWeight: 900, lineHeight: 1.15, marginTop: 3 }}>{j.nombre}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4, fontSize: '.8rem', color: 'rgba(255,255,255,.62)' }}>
             {esEquipo
-              ? <><span>{j.pj} partidos</span><span>·</span><span><b style={{ color: '#7ee07a' }}>{j.pg}G</b> {j.pe}E <b style={{ color: '#ff7a73' }}>{j.pp}P</b></span>{j.titulos > 0 && <><span>·</span><span style={{ color: ORO }}>🏆 {j.titulos}</span></>}</>
+              ? <><span>{j.pj} partidos</span><span>·</span><span><b style={{ color: '#7ee07a' }}>{j.pg}G</b> {j.pe}E <b style={{ color: '#ff7a73' }}>{j.pp}P</b></span>{j.titulos > 0 && <><span>·</span><span style={{ color: ORO }}>{j.titulos} {j.titulos === 1 ? 'título' : 'títulos'}</span></>}</>
               : <>{j.equipo && <><Escudo url={j.equipo.logo_url} nombre={j.equipo.name} size={20}/><span>{j.equipo.name}</span><span>·</span></>}<span>{j.pj} partidos</span></>}
           </div>
         </div>
@@ -146,8 +143,32 @@ function Detalle({ j, quienes, onCerrar, onVer }) {
       <button type="button" onClick={onVer}
         style={{ width: '100%', marginTop: 16, minHeight: 46, borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 800, fontSize: '.84rem', letterSpacing: '.08em', textTransform: 'uppercase',
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: '#10160a', background: LIMA }}>
-        {esEquipo ? `Ver el equipo` : `Ver perfil de ${nombreCorto(j.nombre)}`} <ArrowRight size={16}/>
+        {esEquipo ? 'Ver el equipo' : `Ver perfil de ${nombreCorto(j.nombre)}`} <ArrowRight size={16}/>
       </button>
+    </div>
+    </div>,
+    document.body,
+  )
+}
+
+// Menú de categorías: texto en mayúsculas con su número; la elegida en blanco con una línea verde que crece debajo
+function Menu({ cats, activa, onElegir, grande }) {
+  return (
+    <div role="tablist" aria-label="Elige qué Top 10 ver"
+      style={{ position: 'relative', display: 'inline-flex', alignItems: 'stretch', marginTop: grande ? 18 : 14, borderBottom: '1px solid rgba(255,255,255,.1)' }}>
+      {cats.map((c, i) => {
+        const act = c.id === activa
+        return (
+          <button key={c.id} type="button" role="tab" aria-selected={act} onClick={() => onElegir(c.id)} className="gt-tab"
+            style={{ position: 'relative', display: 'flex', alignItems: 'baseline', gap: 7, padding: grande ? '10px 22px 12px' : '9px 13px 11px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit',
+              color: act ? '#fff' : 'rgba(255,255,255,.45)' }}>
+            <span style={{ fontFamily: FD, fontSize: grande ? '.95rem' : '.82rem', letterSpacing: '.06em', color: act ? LIMA : 'rgba(255,255,255,.3)', transition: 'color .25s' }}>{dosCifras(i + 1)}</span>
+            <span style={{ fontSize: grande ? '.8rem' : '.7rem', fontWeight: 800, letterSpacing: '.2em', textTransform: 'uppercase' }}>{c.titulo}</span>
+            <span aria-hidden="true" style={{ position: 'absolute', left: grande ? 18 : 10, right: grande ? 18 : 10, bottom: -1, height: 2, borderRadius: 2, background: LIMA, boxShadow: act ? `0 0 12px ${LIMA}aa` : 'none',
+              transform: act ? 'scaleX(1)' : 'scaleX(0)', transition: 'transform .35s cubic-bezier(.2,.8,.2,1)' }}/>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -156,51 +177,39 @@ export default function PortadaTop10({ datos, jugadores }) {
   const navigate = useNavigate()
   // Compatibilidad: antes solo venía la lista de jugadores
   const fuente = Array.isArray(datos) ? { jugadores: datos } : (datos || { jugadores: jugadores || [] })
-  const cats = CATEGORIAS.map(c => ({ ...c, lista: (fuente[c.id] || []).map(x => ({ ...x, tipo: c.id === 'equipos' ? 'equipo' : x.tipo || (c.id === 'arqueros' ? 'arquero' : 'campo') })) })).filter(c => c.lista.length)
+  const cats = CATEGORIAS
+    .map(c => ({ ...c, lista: (fuente[c.id] || []).map(x => ({ ...x, tipo: c.id === 'equipos' ? 'equipo' : x.tipo || (c.id === 'arqueros' ? 'arquero' : 'campo') })) }))
+    .filter(c => c.lista.length)
 
+  const [catId, setCatId] = useState(null)
+  const [sel, setSel] = useState(null)
   const [ancho, setAncho] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 390))
-  const [pagina, setPagina] = useState(0)
-  const [sel, setSel] = useState(null)   // id elegido en la página actual
-  const pager = useRef(null)
-  const toco = useRef(false)
+  const fila = useRef(null)
   useEffect(() => {
     const r = () => setAncho(window.innerWidth)
     window.addEventListener('resize', r)
     return () => window.removeEventListener('resize', r)
   }, [])
 
-  const grande = ancho >= 900
-  const GAP = grande ? 24 : 10
-  const pageW = grande ? Math.min(900, ancho - 160) : ancho - 52            // en el celular se asoma la página de al lado
-  const W = Math.min(grande ? 150 : 999, Math.floor((pageW - (grande ? 0 : 4)) / 5))
-  const H = Math.round(W * (grande ? 1.55 : 1.9))
-  const paso = pageW + GAP
-
-  const ir = i => { const k = Math.max(0, Math.min(cats.length - 1, i)); pager.current?.scrollTo({ left: k * paso, behavior: 'smooth' }) }
-  const alDeslizar = e => {
-    const k = Math.round(e.currentTarget.scrollLeft / paso)
-    if (k !== pagina) { setPagina(k); setSel(null) }
-  }
-
-  // Un pequeño amago al entrar (una vez por visita) para que se note que se desliza
-  useEffect(() => {
-    if (cats.length < 2) return undefined
-    let ya = false
-    try { ya = window.sessionStorage.getItem('gm_top10_amago') === '1' } catch { /* sin almacenamiento */ }
-    if (ya || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
-    const t1 = setTimeout(() => {
-      if (toco.current || !pager.current || pager.current.scrollLeft > 4) return
-      try { window.sessionStorage.setItem('gm_top10_amago', '1') } catch { /* nada */ }
-      pager.current.scrollTo({ left: 70, behavior: 'smooth' })
-      setTimeout(() => { if (!toco.current) pager.current?.scrollTo({ left: 0, behavior: 'smooth' }) }, 650)
-    }, 2200)
-    return () => clearTimeout(t1)
-  }, [cats.length])
-
   if (!cats.length) return null
-  const actual = cats[Math.min(pagina, cats.length - 1)]
-  const elegido = actual.lista.find(j => j.id === sel) || null
-  const siguiente = cats[pagina + 1], anterior = cats[pagina - 1]
+  const cat = cats.find(c => c.id === catId) || cats[0]
+  const grande = ancho >= 900
+  // Celular: se ven 5 a lo ancho y se desliza para ver los otros 5. Computador: los 10 en fila.
+  const W = grande ? 106 : Math.floor(ancho / 5), H = grande ? 210 : Math.round(Math.floor(ancho / 5) * 2.15)
+  const elegido = cat.lista.find(j => j.id === sel) || null
+
+  const cambiarCategoria = id => {
+    if (id === cat.id) return
+    setCatId(id); setSel(null)
+    fila.current?.scrollTo({ left: 0 })
+  }
+  const elegir = (j, el) => {
+    setSel(s => (s === j.id ? null : j.id))
+    if (!grande && el && fila.current) {
+      const f = fila.current
+      f.scrollTo({ left: Math.max(0, el.offsetLeft - (f.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' })
+    }
+  }
 
   return (
     <div style={{ position: 'relative', width: '100%', maxWidth: 1120, margin: '0 auto', textAlign: 'center' }}>
@@ -209,80 +218,30 @@ export default function PortadaTop10({ datos, jugadores }) {
         background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,.07), rgba(255,255,255,.02) 55%, transparent 70%)', border: '1px solid rgba(255,255,255,.05)', pointerEvents: 'none' }}/>
 
       <div style={{ position: 'relative', fontSize: '.66rem', fontWeight: 700, letterSpacing: '.32em', color: 'rgba(255,255,255,.82)' }}>LOS MEJORES DE GOLMEBOL</div>
-      <div style={{ position: 'relative', fontFamily: FD, fontSize: grande ? '7.5rem' : 'clamp(4.4rem, 23vw, 6rem)', lineHeight: .82, letterSpacing: '.03em', color: LIMA, marginTop: 6, textShadow: `0 0 40px ${LIMA}33`, userSelect: 'none' }}>
+      <div aria-hidden="true" style={{ position: 'relative', fontFamily: FD, fontSize: grande ? '8.5rem' : 'clamp(4.6rem, 25vw, 6.6rem)', lineHeight: .82, letterSpacing: '.03em', color: LIMA, marginTop: 6, textShadow: `0 0 40px ${LIMA}33`, userSelect: 'none' }}>
         TOP 10
       </div>
+      <h2 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Top 10 de {cat.titulo.toLowerCase()} con la mejor media de Golmebol</h2>
 
-      {/* Pestañas: dicen que hay tres listas */}
-      {cats.length > 1 && (
-        <div role="tablist" aria-label="Elige qué Top 10 ver" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 14, padding: 4, borderRadius: 999, background: 'rgba(0,0,0,.45)', border: '1px solid rgba(255,255,255,.1)', WebkitBackdropFilter: 'blur(8px)', backdropFilter: 'blur(8px)' }}>
-          {grande && <button type="button" onClick={() => ir(pagina - 1)} disabled={!anterior} aria-label="Anterior" style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: 'none', color: anterior ? '#fff' : 'rgba(255,255,255,.2)', cursor: anterior ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ChevronLeft size={18}/></button>}
-          {cats.map((c, i) => {
-            const act = i === pagina
-            return (
-              <button key={c.id} type="button" role="tab" aria-selected={act} onClick={() => { toco.current = true; ir(i) }} className="gt-tab"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: grande ? '9px 18px' : '8px 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-                  fontSize: grande ? '.78rem' : '.7rem', fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase', transition: 'background .25s, color .25s',
-                  background: act ? LIMA : 'transparent', color: act ? '#10160a' : 'rgba(255,255,255,.72)' }}>
-                <span style={{ fontSize: '.9rem', letterSpacing: 0 }}>{c.icono}</span>{c.titulo}
-              </button>
-            )
-          })}
-          {grande && <button type="button" onClick={() => ir(pagina + 1)} disabled={!siguiente} aria-label="Siguiente" style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: 'none', color: siguiente ? '#fff' : 'rgba(255,255,255,.2)', cursor: siguiente ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ChevronRight size={18}/></button>}
+      {cats.length > 1 && <div style={{ position: 'relative' }}><Menu cats={cats} activa={cat.id} onElegir={cambiarCategoria} grande={grande}/></div>}
+
+      {/* La franja: key = categoría, así al cambiar vuelve a entrar con la animación */}
+      <div key={cat.id} style={{ position: 'relative', marginTop: grande ? 18 : 12 }}>
+        <span aria-hidden="true" className="gt-mueve" style={{ position: 'absolute', left: grande ? '6%' : 0, right: grande ? '6%' : 0, top: '8%', height: '34%',
+          background: `linear-gradient(90deg, transparent, ${LIMA}40 15%, ${LIMA}66 50%, ${LIMA}40 85%, transparent)`, animation: 'gtLuz 4s ease-in-out infinite' }}/>
+        <div ref={fila} className="gt-fila"
+          style={{ position: 'relative', display: 'flex', justifyContent: grande ? 'center' : 'flex-start', overflowX: grande ? 'visible' : 'auto', scrollSnapType: grande ? 'none' : 'x mandatory',
+            margin: grande ? 0 : '0 -16px', paddingTop: 14, scrollbarWidth: 'none' }}>
+          {cat.lista.map((j, i) => (
+            <Columna key={j.id} j={j} i={i} elegido={sel === j.id} hayElegido={!!elegido} ancho={W} alto={H} onClick={e => elegir(j, e.currentTarget)}/>
+          ))}
         </div>
-      )}
-
-      {/* Las páginas: se deslizan de lado */}
-      <div ref={pager} className="gt-pager" onScroll={alDeslizar} onPointerDown={() => { toco.current = true }} onTouchStart={() => { toco.current = true }}
-        style={{ position: 'relative', display: 'flex', gap: GAP, overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none',
-          margin: grande ? '8px auto 0' : '8px -16px 0', width: grande ? pageW : 'auto', padding: grande ? 0 : `0 ${(ancho - pageW) / 2}px`, scrollPaddingLeft: grande ? 0 : (ancho - pageW) / 2 }}>
-        {cats.map((c, ci) => {
-          const top5 = c.lista.slice(0, 5), resto = c.lista.slice(5, 10)
-          const enEsta = ci === pagina
-          return (
-            <div key={c.id} role="tabpanel" aria-label={`Top 10 ${c.titulo}`} style={{ position: 'relative', flex: `0 0 ${pageW}px`, scrollSnapAlign: 'start', opacity: enEsta ? 1 : .45, transition: 'opacity .35s' }}>
-              {/* Luz verde detrás de las cabezas */}
-              <span aria-hidden="true" className="gt-mueve" style={{ position: 'absolute', left: 0, right: 0, top: 22, height: H * .36, background: `linear-gradient(90deg, transparent, ${LIMA}40 15%, ${LIMA}66 50%, ${LIMA}40 85%, transparent)`, animation: 'gtLuz 4s ease-in-out infinite' }}/>
-              <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', paddingTop: 16 }}>
-                {top5.map((j, i) => (
-                  <Columna key={j.id} j={j} i={i} ancho={W} alto={H} elegido={enEsta && sel === j.id} hayElegido={enEsta && !!elegido}
-                    onClick={() => { toco.current = true; if (!enEsta) { ir(ci); return } setSel(s => (s === j.id ? null : j.id)) }}/>
-                ))}
-              </div>
-              {resto.length > 0 && (
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${resto.length}, minmax(0, ${W}px))`, justifyContent: 'center', gap: 0, marginTop: 2, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.06)' }}>
-                  {resto.map(j => (
-                    <Mini key={j.id} j={j} elegido={enEsta && sel === j.id} hayElegido={enEsta && !!elegido}
-                      onClick={() => { toco.current = true; if (!enEsta) { ir(ci); return } setSel(s => (s === j.id ? null : j.id)) }}/>
-                  ))}
-                </div>
-              )}
-            </div>
-          )
-        })}
       </div>
 
-      {/* Puntos + "Desliza para ver…" */}
-      {cats.length > 1 && (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, marginTop: 12 }}>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {cats.map((c, i) => (
-              <button key={c.id} type="button" onClick={() => ir(i)} aria-label={`Ver Top 10 ${c.titulo}`}
-                style={{ width: i === pagina ? 22 : 8, height: 8, padding: 0, border: 'none', borderRadius: 99, cursor: 'pointer', background: i === pagina ? LIMA : 'rgba(255,255,255,.28)', transition: 'width .3s, background .3s' }}/>
-            ))}
-          </div>
-          <button type="button" onClick={() => ir(siguiente ? pagina + 1 : 0)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '.7rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,.6)' }}>
-            {siguiente
-              ? <>Desliza para ver <span style={{ color: LIMA }}>{siguiente.icono} {siguiente.titulo}</span><ChevronRight size={15} color={LIMA} className="gt-mueve" style={{ animation: 'gtFlecha 1.2s ease-in-out infinite' }}/></>
-              : <><ChevronLeft size={15} color={LIMA}/> Volver a <span style={{ color: LIMA }}>{cats[0].icono} {cats[0].titulo}</span></>}
-          </button>
-        </div>
-      )}
-
-      {elegido
-        ? <Detalle j={elegido} quienes={actual.quienes} onCerrar={() => setSel(null)} onVer={() => navigate(elegido.tipo === 'equipo' ? `/e/${elegido.id}` : `/j/${elegido.id}`)}/>
-        : <div style={{ marginTop: 8, fontSize: '.68rem', fontWeight: 600, letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,.42)' }}>Toca a uno para ver sus números</div>}
+      <div style={{ marginTop: 10, fontSize: '.72rem', fontWeight: 600, letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,.55)' }}>
+        Toca {cat.id === 'equipos' ? 'un equipo' : cat.id === 'arqueros' ? 'un arquero' : 'un jugador'} para ver sus números{grande ? '' : <span style={{ color: LIMA }}> · Desliza ›</span>}
+      </div>
+      {elegido && <Detalle j={elegido} quienes={cat.quienes} onCerrar={() => setSel(null)} onVer={() => { setSel(null); navigate(elegido.tipo === 'equipo' ? `/e/${elegido.id}` : `/j/${elegido.id}`) }}/>}
     </div>
   )
 }
