@@ -31,7 +31,7 @@ import LinkFinanzasEquipos from '../../components/LinkFinanzasEquipos'
 import DetalleTarjetasEquipo from '../../components/DetalleTarjetasEquipo'
 import InformesArbitrales from '../../components/InformesArbitrales'
 import { guardarOriginal, guardarOriginalDesdeUrl, restaurarOriginal, useTieneOriginal } from '../../lib/logoOriginal'
-import { ArrowLeft, Trophy, Calendar, BarChart2, Shield, Clock, MapPin, Check, X, Plus, Shuffle, GripVertical, Camera, Users, GitBranch, ChevronDown, ChevronUp, DollarSign, FileText, Pencil, Image as ImageIcon, Palette, Upload, ExternalLink, MessageSquare, Send, RefreshCw, MoreHorizontal } from 'lucide-react'
+import { ArrowLeft, Trophy, Calendar, BarChart2, Shield, Clock, MapPin, Check, X, Plus, Shuffle, GripVertical, Camera, Users, GitBranch, ChevronDown, ChevronUp, DollarSign, FileText, Pencil, Image as ImageIcon, Palette, Upload, ExternalLink, MessageSquare, Send, RefreshCw, MoreHorizontal, ArrowRight } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { useFormDraft, limpiarBorrador } from '../../hooks/useFormDraft'
 import { useEstadoUI, useRestaurarScroll } from '../../hooks/useEstadoUI'
@@ -224,6 +224,10 @@ function TeamStats({ jugadores, equipo, logo }) {
 // (con tercer puesto, ida y vuelta y sus reglas). Se deja en false en vez de borrar el código,
 // por si algún día se quiere volver a mostrar.
 const MOSTRAR_TAB_ELIMINATORIAS = false
+
+// "Segunda edición", "Tercera edición"… (de la 11 en adelante: "Edición 11")
+const ORDINALES_EDICION = ['', 'Primera', 'Segunda', 'Tercera', 'Cuarta', 'Quinta', 'Sexta', 'Séptima', 'Octava', 'Novena', 'Décima']
+function nombreEdicion(n) { return ORDINALES_EDICION[n] ? `${ORDINALES_EDICION[n]} edición` : `Edición ${n}` }
 
 const TABS = [
   { id: 'actividad',       label: 'Inicio',          icon: <Trophy size={16}/> },
@@ -1549,6 +1553,11 @@ export default function AdminTorneoDetallePage() {
     const { data } = await supabase.from('tournaments').select('*').eq('id', id).single()
     aplicarTorneo(data)
     if (data) actualizarCacheAdmin({ torneo: sinSecretosTorneo(data) })
+    // Recién creada la edición nueva (?editar=1): se abre "Editar torneo" por si quiere cambiar algo
+    if (data && new URLSearchParams(window.location.search).get('editar') === '1') {
+      abrirEditarTorneo(data)
+      setSearchParams(prev => { const n = new URLSearchParams(prev); n.delete('editar'); return n }, { replace: true })
+    }
   }
   // desdeCache: la copia guardada solo PINTA; la vista previa de eliminatorias no se da por cargada hasta que llegue
   // lo fresco (si no, el guardado automático podría volver a escribir en la base una configuración vieja).
@@ -3862,16 +3871,31 @@ Tu respuesta COMPLETA debe ser ÚNICAMENTE este bloque, sin nada antes ni despu�
     showMsg(`Premios guardados ✓ ⚽ ${data?.goleadores || 0} goleador${data?.goleadores === 1 ? '' : 'es'} · 🧤 ${data?.valla ? 'valla menos vencida' : 'sin arquero'}`)
   }
 
-  // Nueva edición del mismo torneo: conserva la identidad e historial, arranca sin equipos
-  async function handleCrearSiguienteEdicion() {
+  // Abre la ventana "Editar torneo" con los datos de `t` (el lápiz de arriba, y la edición nueva apenas se crea)
+  function abrirEditarTorneo(t) {
+    setFormTorneo({ name: t.name, city: t.city, season: t.season, categoria: t.categoria, modalidad: t.modalidad, genero: t.genero, equipos_permitidos: t.equipos_permitidos ?? 0, requiere_cedula: t.requiere_cedula !== false, registro_simple: t.registro_simple === true, pts_victoria: t.pts_victoria ?? 3, pts_empate: t.pts_empate ?? 1, pts_derrota: t.pts_derrota ?? 0, w_goles_ganador: t.w_goles_ganador ?? 3, w_puntos_ganador: t.w_puntos_ganador ?? '', limite_jugadores_equipo: t.limite_jugadores_equipo ?? '', duracion_tiempo_min: t.duracion_tiempo_min ?? '', cronometro_auto_min: t.cronometro_auto_min ?? '', inscripcion_jugadores_modo: t.inscripcion_jugadores_modo || 'sin_limite', inscripcion_jugadores_hasta: t.inscripcion_jugadores_hasta || '', _inscColumna: 'inscripcion_jugadores_modo' in t })
+    setEditandoTorneo(true)
+  }
+
+  // Ventana "Crear segunda edición" (reemplaza el prompt del navegador):
+  // { nombre, modoEquipos: null|'mismos'|'algunos'|'cero', elegidos: [teamId], conJugadores: null|true|false, creando, avance }
+  const [modalEdicion, setModalEdicion] = useState(null)
+  function abrirModalEdicion() {
+    const nombreBase = (torneo.name || '').replace(/\s*\(Edición \d+\)\s*$/i, '')
+    setModalEdicion({ nombre: `${nombreBase} (Edición ${(torneo.edicion || 1) + 1})`, modoEquipos: null, elegidos: [], conJugadores: null, creando: false, avance: '' })
+  }
+
+  // Nueva edición del mismo torneo: conserva la identidad e historial, arranca sin equipos.
+  // Al terminar entra de una a la edición nueva con la ventana "Editar torneo" abierta, por si quiere cambiar algo.
+  async function handleCrearSiguienteEdicion(nombreElegido, { equiposIds = [], conJugadores = false } = {}) {
     // Seguro extra por si el botón se alcanza a tocar dos veces: no crea una
     // segunda "siguiente edición" si ya existe una.
     const yaExiste = ediciones.find(e => (e.edicion || 1) > (torneo.edicion || 1))
     if (yaExiste) { showMsg(`Ya existe la Edición ${yaExiste.edicion || 1} de este torneo`, 'error'); return }
-    const nombreBase = (torneo.name || '').replace(/\s*\(Edición \d+\)\s*$/i, '')
     const n = (torneo.edicion || 1) + 1
-    const nombre = prompt('Nombre de la nueva edición:', `${nombreBase} (Edición ${n})`)
-    if (!nombre) return
+    const nombre = (nombreElegido || '').trim()
+    if (!nombre) { showMsg('Escribe el nombre de la nueva edición', 'error'); return }
+    setModalEdicion(m => (m ? { ...m, creando: true } : m))
 
     // La edición nueva arranca con la MISMA configuración de la anterior
     // (escudo, sistema de puntos, cupos, precios/finanzas...) — no hay que
@@ -3907,12 +3931,51 @@ Tu respuesta COMPLETA debe ser ÚNICAMENTE este bloque, sin nada antes ni despu�
       delete payload[campo]
       ;({ data, error } = await supabase.from('tournaments').insert(payload).select().single())
     }
-    if (error) return showMsg(errorAmigable(error, 'Error al crear la edición'), 'error')
+    if (error) { setModalEdicion(m => (m ? { ...m, creando: false } : m)); return showMsg(errorAmigable(error, 'Error al crear la edición'), 'error') }
 
     // El dominio propio (si tenía uno) se pasa a la edición nueva: así quien
     // entra por ese dominio siempre ve el torneo que se está jugando ahora,
     // no el archivado. No es grave si esto falla — se puede mover a mano
     // desde Personalización.
+    // Equipos que pasan a la edición nueva (los que eligió) y, si quiso, con la misma nómina de jugadores.
+    // Si algo de esto falla, la edición igual queda creada y se avisa: los equipos se pueden sumar después en «Equipos».
+    let avisoEquipos = ''
+    if (equiposIds.length > 0) {
+      setModalEdicion(m => (m ? { ...m, avance: 'Pasando los equipos…' } : m))
+      const filasEq = equipos.filter(e => equiposIds.includes(e.id))
+        .map(e => ({ tournament_id: data.id, team_id: e.id, ...(e.nombre_torneo ? { nombre_torneo: e.nombre_torneo } : {}) }))
+      let { error: errEq } = await supabase.from('tournament_teams').insert(filasEq)
+      if (errEq && /nombre_torneo/.test(errEq.message || '')) {
+        ;({ error: errEq } = await supabase.from('tournament_teams').insert(filasEq.map(f => ({ tournament_id: f.tournament_id, team_id: f.team_id }))))
+      }
+      if (errEq) {
+        avisoEquipos = ' ⚠️ No se pudieron pasar los equipos: agrégalos en la pestaña Equipos.'
+      } else if (conJugadores) {
+        setModalEdicion(m => (m ? { ...m, avance: 'Pasando los jugadores…' } : m))
+        const { data: regs, error: errRegs } = await supabase.from('tournament_player_registrations')
+          .select('team_id, player_id, activo').eq('tournament_id', torneo.id).in('team_id', equiposIds)
+        if (errRegs) {
+          avisoEquipos = ' ⚠️ Los equipos pasaron, pero no se pudieron pasar los jugadores: inscríbelos desde cada equipo.'
+        } else {
+          const vistos = new Set()
+          const filasJ = (regs || []).filter(rg => rg.activo !== false && rg.player_id && !vistos.has(rg.player_id) && vistos.add(rg.player_id))
+            .map(rg => ({ tournament_id: data.id, team_id: rg.team_id, player_id: rg.player_id, activo: true }))
+          let fallidos = 0
+          for (let i = 0; i < filasJ.length; i += 200) {
+            const lote = filasJ.slice(i, i + 200)
+            const { error: errLote } = await supabase.from('tournament_player_registrations').insert(lote)
+            if (!errLote) continue
+            // Si un jugador no se puede inscribir (vetado, cupo del equipo lleno…), se pasan los demás uno por uno
+            for (const fila of lote) {
+              const { error: errUno } = await supabase.from('tournament_player_registrations').insert(fila)
+              if (errUno) fallidos++
+            }
+          }
+          if (fallidos > 0) avisoEquipos = ` ⚠️ ${fallidos} jugador${fallidos === 1 ? '' : 'es'} no se pudo${fallidos === 1 ? '' : 'ieron'} pasar (vetado o cupo lleno): revísalo en cada equipo.`
+        }
+      }
+    }
+
     if (torneo.custom_domain) {
       try {
         await supabase.from('tournaments').update({ custom_domain: torneo.custom_domain }).eq('id', data.id)
@@ -3939,10 +4002,13 @@ Tu respuesta COMPLETA debe ser ÚNICAMENTE este bloque, sin nada antes ni despu�
     if (faltaMigracionArchivar) {
       showMsg(`${nombre} creada ✓, pero el torneo anterior no se pudo archivar todavía. Por ahora vas a ver los dos en la lista de Torneos. Avísale al administrador de Golmebol y podrás archivarlo a mano.`, 'error')
     } else {
-      showMsg(`${nombre} creada ✓ — con el mismo escudo, sistema de puntos y configuración de ${torneo.name} (cambia precios, cupos o equipos cuando quieras); el torneo anterior queda guardado con todo su historial y archivado`)
+      showMsg(`${nombre} creada ✓ — con el mismo escudo, sistema de puntos y configuración de ${torneo.name}; el torneo anterior queda guardado con todo su historial.${avisoEquipos}`, avisoEquipos ? 'error' : undefined)
     }
-    navigate(`/admin/torneos/${data.id}`)
-    setTab('actividad')
+    setModalEdicion(null)
+    // editar=1: al cargar la edición nueva se abre sola la ventana "Editar torneo" (ver fetchTorneo)
+    navigate(`/admin/torneos/${data.id}?tab=actividad&editar=1`)
+    // Solo el estado: setTab también toca la dirección y, llamado justo después de navigate, devolvía al torneo viejo
+    setTabState('actividad')
   }
 
   // Fecha/hora planeada por llave (posición dentro de la ronda) — se puede ir
@@ -5798,13 +5864,155 @@ Tu respuesta COMPLETA debe ser ÚNICAMENTE este bloque, sin nada antes ni despu�
             style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', background: 'none', border: '1px solid #dadce0', borderRadius: '8px', cursor: 'pointer', color: '#5f6368', fontSize: '14px' }}>
             🗄️
           </button>
-          <button onClick={() => { setFormTorneo({ name: torneo.name, city: torneo.city, season: torneo.season, categoria: torneo.categoria, modalidad: torneo.modalidad, genero: torneo.genero, equipos_permitidos: torneo.equipos_permitidos ?? 0, requiere_cedula: torneo.requiere_cedula !== false, registro_simple: torneo.registro_simple === true, pts_victoria: torneo.pts_victoria ?? 3, pts_empate: torneo.pts_empate ?? 1, pts_derrota: torneo.pts_derrota ?? 0, w_goles_ganador: torneo.w_goles_ganador ?? 3, w_puntos_ganador: torneo.w_puntos_ganador ?? '', limite_jugadores_equipo: torneo.limite_jugadores_equipo ?? '', duracion_tiempo_min: torneo.duracion_tiempo_min ?? '', cronometro_auto_min: torneo.cronometro_auto_min ?? '', inscripcion_jugadores_modo: torneo.inscripcion_jugadores_modo || 'sin_limite', inscripcion_jugadores_hasta: torneo.inscripcion_jugadores_hasta || '', _inscColumna: 'inscripcion_jugadores_modo' in torneo }); setEditandoTorneo(true) }}
+          <button onClick={() => abrirEditarTorneo(torneo)}
             title="Editar torneo"
             style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', background: 'none', border: '1px solid #dadce0', borderRadius: '8px', cursor: 'pointer', color: '#5f6368' }}>
             <Pencil size={13}/>
           </button>
         </div>
       </div>
+
+      {/* ── Torneo terminado: botón GRANDE para crear la siguiente edición ──
+          Sale cuando ya se jugó la final (el árbol tiene campeón) o cuando ya se guardaron los logros del torneo. */}
+      {(() => {
+        const est = bracket.length > 0 ? getEstadoEliminatorias() : null
+        const llaveFinal = est?.porFase?.final?.find(l => !(l.matches[0].ronda || '').toLowerCase().includes('tercer'))
+        const campeonFinal = llaveFinal?.ganador || null
+        if (!campeonFinal && !torneoFinalizado) return null
+        const siguiente = ediciones.find(e => (e.edicion || 1) > (torneo.edicion || 1))
+        const n = (torneo.edicion || 1) + 1
+        if (siguiente) {
+          return (
+            <button type="button" onClick={() => navigate(`/admin/torneos/${siguiente.id}`)}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '14px 18px', marginBottom: 14, background: '#e6f4ea', border: '1px solid #b7e1c4', borderRadius: 14, cursor: 'pointer', color: '#188038', fontSize: '1rem', fontWeight: 800, fontFamily: 'inherit' }}>
+              ✅ Ya creaste la {nombreEdicion(siguiente.edicion || n)} — ir ahí <ArrowRight size={18}/>
+            </button>
+          )
+        }
+        return (
+          <div style={{ marginBottom: 16, borderRadius: 16, padding: isMobile ? '18px 16px' : '22px 24px', background: 'linear-gradient(135deg, #0b0e12 0%, #19202a 100%)', color: '#fff', boxShadow: '0 6px 20px rgba(0,0,0,.18)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: '2.2rem', lineHeight: 1 }}>🏆</span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '.75rem', fontWeight: 800, letterSpacing: '.14em', color: '#c8f53c' }}>EL TORNEO YA TERMINÓ</div>
+                <div style={{ fontSize: '1.15rem', fontWeight: 800, lineHeight: 1.25, marginTop: 2 }}>
+                  {campeonFinal ? <>Campeón: {campeonFinal.name}</> : '¡Felicitaciones por terminar el torneo!'}
+                </div>
+              </div>
+            </div>
+            <div style={{ fontSize: '.92rem', color: 'rgba(255,255,255,.75)', margin: '12px 0 14px', lineHeight: 1.45 }}>
+              ¿Arrancamos la siguiente? Se crea con el mismo escudo, colores, sistema de puntos y precios. Este torneo queda guardado con todo su historial.
+            </div>
+            <button type="button" onClick={abrirModalEdicion}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '18px 20px', background: '#c8f53c', color: '#0b0e12', border: 'none', borderRadius: 14, cursor: 'pointer',
+                fontSize: isMobile ? '1.15rem' : '1.25rem', fontWeight: 900, letterSpacing: '.03em', fontFamily: 'inherit', boxShadow: '0 0 0 4px rgba(200,245,60,.18)' }}>
+              <Plus size={24} strokeWidth={3}/> CREAR {nombreEdicion(n).toUpperCase()}
+            </button>
+          </div>
+        )
+      })()}
+
+      {/* Ventana: crear la siguiente edición */}
+      {modalEdicion && (
+        <div role="dialog" aria-modal="true" onClick={() => !modalEdicion.creando && setModalEdicion(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 120, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center', padding: isMobile ? 0 : 16 }}>
+          <div onClick={e => e.stopPropagation()}
+            style={{ background: '#fff', width: 480, maxWidth: '100%', maxHeight: isMobile ? '92vh' : '90vh', overflowY: 'auto', overscrollBehavior: 'contain', borderRadius: isMobile ? '20px 20px 0 0' : 18, padding: isMobile ? '22px 18px calc(22px + env(safe-area-inset-bottom))' : 26, boxShadow: '0 12px 40px rgba(0,0,0,.25)' }}>
+            {(() => {
+              const me = modalEdicion
+              const n = (torneo.edicion || 1) + 1
+              const set = cambios => setModalEdicion(m => ({ ...m, ...cambios }))
+              const conEquipos = me.modoEquipos === 'mismos' || me.modoEquipos === 'algunos'
+              const cant = me.modoEquipos === 'cero' ? 0 : me.elegidos.length
+              const cupo = torneo.equipos_permitidos || 0
+              const pasaCupo = esOrganizador && cant > cupo
+              const listo = me.nombre.trim() && me.modoEquipos && (me.modoEquipos === 'cero' || (cant > 0 && me.conJugadores !== null)) && !pasaCupo
+              const tituloPaso = { fontSize: '.98rem', fontWeight: 800, color: '#202124', margin: '18px 0 8px' }
+              const opcion = activo => ({ width: '100%', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', padding: '13px 14px', marginBottom: 8, borderRadius: 12, cursor: 'pointer', fontFamily: 'inherit',
+                border: activo ? '2px solid #1e8e3e' : '1px solid #dadce0', background: activo ? '#e6f4ea' : '#fff', color: '#202124' })
+              const circulo = activo => <span style={{ flexShrink: 0, width: 22, height: 22, borderRadius: '50%', border: activo ? '7px solid #1e8e3e' : '2px solid #9aa0a6', background: '#fff', boxSizing: 'border-box' }}/>
+              const elegir = modo => set({ modoEquipos: modo, elegidos: modo === 'mismos' ? equipos.map(e => e.id) : modo === 'algunos' ? [] : [], conJugadores: modo === 'cero' ? null : me.conJugadores })
+              const alternar = idEq => set({ elegidos: me.elegidos.includes(idEq) ? me.elegidos.filter(x => x !== idEq) : [...me.elegidos, idEq] })
+              const ordenados = [...equipos].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+              return (
+                <>
+                  <div style={{ fontSize: '1.3rem', fontWeight: 900, color: '#202124' }}>🔄 Crear {nombreEdicion(n)}</div>
+                  <div style={{ fontSize: '.85rem', color: '#5f6368', marginTop: 4, lineHeight: 1.45 }}>Se copia el escudo, los colores, el sistema de puntos, los precios y las reglas. Este torneo queda guardado con todo su historial.</div>
+
+                  <div style={tituloPaso}>1. Nombre del torneo</div>
+                  <input value={me.nombre} onChange={e => set({ nombre: e.target.value })} disabled={me.creando} style={{ ...inputStyle, fontSize: '1.05rem', padding: '12px 14px' }}/>
+
+                  <div style={tituloPaso}>2. ¿Con qué equipos arranca?</div>
+                  {[
+                    { id: 'mismos', titulo: `Los mismos equipos (${equipos.length})`, texto: 'Pasan todos los equipos de este torneo.' },
+                    { id: 'algunos', titulo: 'Algunos equipos', texto: 'Escoges de la lista cuáles siguen.' },
+                    { id: 'cero', titulo: 'Desde cero', texto: 'Empieza sin equipos y los agregas después.' },
+                  ].filter(o => o.id === 'cero' || equipos.length > 0).map(o => (
+                    <button key={o.id} type="button" onClick={() => elegir(o.id)} disabled={me.creando} style={opcion(me.modoEquipos === o.id)}>
+                      {circulo(me.modoEquipos === o.id)}
+                      <span><span style={{ display: 'block', fontWeight: 800, fontSize: '1rem' }}>{o.titulo}</span><span style={{ display: 'block', fontSize: '.84rem', color: '#5f6368', marginTop: 2 }}>{o.texto}</span></span>
+                    </button>
+                  ))}
+
+                  {conEquipos && (
+                    <>
+                      <div style={{ ...tituloPaso, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span>3. Equipos que siguen ({me.elegidos.length})</span>
+                        <button type="button" onClick={() => set({ elegidos: me.elegidos.length === equipos.length ? [] : equipos.map(e => e.id) })} disabled={me.creando}
+                          style={{ background: 'none', border: 'none', color: '#1a73e8', fontWeight: 700, fontSize: '.85rem', cursor: 'pointer', fontFamily: 'inherit', padding: 4 }}>
+                          {me.elegidos.length === equipos.length ? 'Quitar todos' : 'Marcar todos'}
+                        </button>
+                      </div>
+                      <div style={{ border: '1px solid #e8eaed', borderRadius: 12, maxHeight: 260, overflowY: 'auto' }}>
+                        {ordenados.map((e, k) => {
+                          const marcado = me.elegidos.includes(e.id)
+                          return (
+                            <label key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', cursor: 'pointer', borderTop: k ? '1px solid #f1f3f4' : 'none', background: marcado ? '#f6fbf7' : '#fff' }}>
+                              <input type="checkbox" checked={marcado} onChange={() => alternar(e.id)} disabled={me.creando} style={{ width: 22, height: 22, accentColor: '#1e8e3e', flexShrink: 0 }}/>
+                              <span style={{ width: 30, height: 30, borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}><TeamLogo logo_url={e.logo_url} name={e.name} size={30}/></span>
+                              <span style={{ flex: 1, minWidth: 0, fontSize: '.98rem', fontWeight: 700, color: '#202124', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                      <div style={{ fontSize: '.8rem', color: '#5f6368', marginTop: 6 }}>¿Vienen equipos nuevos? Los sumas después en la pestaña <b>Equipos</b>.</div>
+                      {pasaCupo && <div style={{ marginTop: 8, padding: '9px 12px', borderRadius: 10, background: '#fce8e6', color: '#c5221f', fontSize: '.85rem', fontWeight: 600 }}>Tu cupo es de {cupo} equipo{cupo === 1 ? '' : 's'}. Quita {cant - cupo} o escríbenos por el chat de ayuda para ampliarlo.</div>}
+
+                      {me.elegidos.length > 0 && (
+                        <>
+                          <div style={tituloPaso}>4. ¿Y los jugadores?</div>
+                          {[
+                            { v: true, titulo: 'Con la misma nómina', texto: 'Cada equipo pasa con los jugadores que tiene inscritos.' },
+                            { v: false, titulo: 'Solo el equipo, sin jugadores', texto: 'Los jugadores se inscriben otra vez.' },
+                          ].map(o => (
+                            <button key={String(o.v)} type="button" onClick={() => set({ conJugadores: o.v })} disabled={me.creando} style={opcion(me.conJugadores === o.v)}>
+                              {circulo(me.conJugadores === o.v)}
+                              <span><span style={{ display: 'block', fontWeight: 800, fontSize: '1rem' }}>{o.titulo}</span><span style={{ display: 'block', fontSize: '.84rem', color: '#5f6368', marginTop: 2 }}>{o.texto}</span></span>
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </>
+                  )}
+
+                  <button type="button" disabled={me.creando || !listo}
+                    onClick={() => handleCrearSiguienteEdicion(me.nombre, { equiposIds: me.modoEquipos === 'cero' ? [] : me.elegidos, conJugadores: me.conJugadores === true })}
+                    style={{ width: '100%', marginTop: 18, padding: '16px', background: me.creando || !listo ? '#dadce0' : '#1e8e3e', color: me.creando || !listo ? '#80868b' : '#fff', border: 'none', borderRadius: 12, fontSize: '1.1rem', fontWeight: 900, cursor: me.creando ? 'wait' : listo ? 'pointer' : 'default', fontFamily: 'inherit' }}>
+                    {me.creando ? (me.avance || 'Creando…') : `Crear ${nombreEdicion(n)}${cant ? ` con ${cant} equipo${cant === 1 ? '' : 's'}` : ''}`}
+                  </button>
+                  {!listo && !me.creando && <div style={{ fontSize: '.8rem', color: '#80868b', textAlign: 'center', marginTop: 6 }}>
+                    {!me.modoEquipos ? 'Elige con qué equipos arranca' : conEquipos && cant === 0 ? 'Marca al menos un equipo' : conEquipos && me.conJugadores === null ? 'Elige si pasan con jugadores o sin jugadores' : ''}
+                  </div>}
+                </>
+              )
+            })()}
+            <button type="button" onClick={() => setModalEdicion(null)} disabled={modalEdicion.creando}
+              style={{ width: '100%', marginTop: 10, padding: '12px', background: '#fff', color: '#5f6368', border: '1px solid #dadce0', borderRadius: 12, fontSize: '.95rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+              ← Volver
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Tabs: en el orden en que se trabaja. En computador "Más" guarda lo menos usado; en celular todas van en una sola fila que se desliza */}
       {(() => {
@@ -8148,7 +8356,7 @@ Tu respuesta COMPLETA debe ser ÚNICAMENTE este bloque, sin nada antes ni despu�
                             ✅ Ya existe la Edición {siguienteEdicion.edicion || 1} — ir ahí
                           </button>
                         ) : (
-                          <button onClick={handleCrearSiguienteEdicion}
+                          <button onClick={abrirModalEdicion}
                             style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 22px', background: '#6c35de', border: 'none', borderRadius: '10px', cursor: 'pointer', color: '#fff', fontSize: '.85rem', fontWeight: '700' }}>
                             🔄 Crear siguiente edición
                           </button>
