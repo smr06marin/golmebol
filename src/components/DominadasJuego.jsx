@@ -122,7 +122,7 @@ export default function Dominadas({ contenedor, instagram = null }) {
   const [cartel, setCartel] = useState(null)      // { texto, sub, rojo }
   const [fin, setFin] = useState(null)            // { toques, nuevo }
   const [jugo, setJugo] = useState(false)
-  const juego = useRef({ toques: 0, record: 0 })
+  const juego = useRef({ toques: 0, record: 0, recordInicio: 0, ultimoToque: 0 })
   const fisica = useRef(null)
   const timerCartel = useRef(null)
 
@@ -144,8 +144,8 @@ export default function Dominadas({ contenedor, instagram = null }) {
 
   // Al volver a la página (desde Instagram) se revisa cuánto tiempo estuvo afuera
   useEffect(() => {
-    if (!cuentaIg) return undefined
-    const revisar = () => {
+    if (!cuentaIg || !bloqueado) return undefined
+    const revisar = (desdeEvento = true) => {
       if (document.visibilityState !== 'visible') return
       let salida
       try { salida = JSON.parse(window.sessionStorage.getItem(CLAVE_SALIDA) || 'null') } catch { return }
@@ -158,15 +158,18 @@ export default function Dominadas({ contenedor, instagram = null }) {
         setCartel({ texto: '¡LISTO!', sub: 'BALÓN DESBLOQUEADO · A JUGAR', k: Date.now() })
         timerCartel.current = setTimeout(() => setCartel(null), 2200)
         vibrar([30, 50, 30])
-      } else {
+      } else if (desdeEvento) {
         setVolvioRapido(true)
       }
     }
-    document.addEventListener('visibilitychange', revisar)
-    window.addEventListener('focus', revisar)
-    window.addEventListener('pageshow', revisar)
-    return () => { document.removeEventListener('visibilitychange', revisar); window.removeEventListener('focus', revisar); window.removeEventListener('pageshow', revisar) }
-  }, [cuentaIg])
+    const alVolver = () => revisar(true)
+    // Dentro de la app de Instagram a veces no llega ningún aviso al volver: se revisa también cada 1,5 s
+    const iv = setInterval(() => revisar(false), 1500)
+    document.addEventListener('visibilitychange', alVolver)
+    window.addEventListener('focus', alVolver)
+    window.addEventListener('pageshow', alVolver)
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', alVolver); window.removeEventListener('focus', alVolver); window.removeEventListener('pageshow', alVolver) }
+  }, [cuentaIg, bloqueado])
 
   const nivel = nivelDe(toques)
   const reto = retoDe(toques)
@@ -207,8 +210,9 @@ export default function Dominadas({ contenedor, instagram = null }) {
       s.x += s.vx * dt; s.y += s.vy * dt
       s.giro += s.vx * 2.4 * dt
       if (s.x < 4) { s.x = 4; s.vx = Math.abs(s.vx) * .8 }
-      const derecha = s.y > piso - 110 ? W - tam - LIBRE_DERECHA : W - tam - 4      // abajo a la derecha está el botón del chat
-      if (s.x > derecha) { s.x = derecha; s.vx = -Math.abs(s.vx) * .8 }
+      if (s.x > W - tam - 4) { s.x = W - tam - 4; s.vx = -Math.abs(s.vx) * .8 }
+      // Abajo a la derecha está el botón del chat: cuando el balón va bajo por ahí, rueda solo hacia la izquierda
+      if (s.y > piso - 110 && s.x > W - tam - LIBRE_DERECHA) s.vx = Math.min(s.vx, -2.2)
       if (s.y < -tam * 3) { s.y = -tam * 3; s.vy = Math.abs(s.vy) * .3 }
       // Obstáculos: se dibujan y el balón rebota en ellos
       const obs = obstaculos(rt, t, vel)
@@ -236,14 +240,15 @@ export default function Dominadas({ contenedor, instagram = null }) {
       // Piso
       if (s.y > piso) {
         s.y = piso
-        if (s.enAire && s.vy > 3 && juego.current.toques > 0) {
+        if (s.enAire && juego.current.toques > 0) {
           const hecho = juego.current.toques
           juego.current.toques = 0
           setToques(0)
-          setFin({ toques: hecho, nuevo: hecho >= juego.current.record && hecho > 0 })
+          // k: para que el letrero salga siempre (aunque dos rondas terminen con el mismo número)
+          setFin({ toques: hecho, nuevo: hecho > juego.current.recordInicio, k: Date.now() })
           vibrar([40, 60, 40])
         }
-        s.vy = Math.abs(s.vy) > 2.2 ? -s.vy * .55 : 0
+        s.vy = Math.abs(s.vy) > 2.2 ? -Math.abs(s.vy) * .55 : 0
         s.vx *= .96
         s.enAire = s.vy !== 0
       }
@@ -266,9 +271,15 @@ export default function Dominadas({ contenedor, instagram = null }) {
     if (bloqueado) { setSacudir(k => k + 1); vibrar([20, 40, 20]); return }   // primero hay que seguir la cuenta
     const s = fisica.current
     if (!s || !bola.current) return
+    // Dos toques casi al mismo tiempo (dos dedos o un rebote del dedo) cuentan como uno solo
+    const ahora = performance.now()
+    if (ahora - juego.current.ultimoToque < 200) return
+    juego.current.ultimoToque = ahora
+    if (juego.current.toques === 0) juego.current.recordInicio = juego.current.record   // empieza una ronda
     const r = bola.current.getBoundingClientRect()
     const n = nivelDe(juego.current.toques)
-    const lado = Math.max(-1.3, Math.min(1.3, (r.left + r.width / 2 - e.clientX) / (tamDe(n) / 2 + MARGEN_TOQUE)))   // se patea hacia el lado contrario del toque
+    const xToque = Number.isFinite(e.clientX) ? e.clientX : r.left + r.width / 2      // con teclado: al centro
+    const lado = Math.max(-1.3, Math.min(1.3, (r.left + r.width / 2 - xToque) / (tamDe(n) / 2 + MARGEN_TOQUE)))   // se patea hacia el lado contrario del toque
     s.vx = lado * 5 + (Math.random() - .5) * (2 + n * .7)
     s.vy = -(11.5 + Math.min(n, 8) * .35 + Math.random() * 2.5)
     s.enAire = true
@@ -310,7 +321,7 @@ export default function Dominadas({ contenedor, instagram = null }) {
       {/* El balón */}
       <span ref={sombra} aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: size * .8, height: 9, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(0,0,0,.8), transparent)', pointerEvents: 'none', zIndex: 4 }}/>
       {/* El botón es más grande que el balón (MARGEN_TOQUE a cada lado) para que un toque un poco por fuera también cuente */}
-      <button ref={bola} type="button" onPointerDown={patear} onContextMenu={e => e.preventDefault()} aria-label="Patear el balón"
+      <button ref={bola} type="button" onPointerDown={patear} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') patear(e) }} onContextMenu={e => e.preventDefault()} aria-label="Patear el balón"
         style={{ position: 'absolute', left: -MARGEN_TOQUE, top: -MARGEN_TOQUE, width: size + MARGEN_TOQUE * 2, height: size + MARGEN_TOQUE * 2, padding: MARGEN_TOQUE, margin: 0, border: 'none', outline: 'none', background: 'transparent', cursor: 'pointer', zIndex: 6,
           touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent', willChange: 'transform',
           filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.7)) drop-shadow(0 0 10px rgba(255,255,255,.35))', transition: 'width .3s, height .3s' }}>
@@ -390,7 +401,7 @@ export default function Dominadas({ contenedor, instagram = null }) {
 
       {/* Fin de la ronda */}
       {fin && !cartel && (
-        <div key={'fin' + fin.toques} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '40%', zIndex: 7, pointerEvents: 'none', textAlign: 'center', animation: 'dmEntra 2.6s cubic-bezier(.2,.8,.2,1) both' }}>
+        <div key={'fin' + fin.k} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '40%', zIndex: 7, pointerEvents: 'none', textAlign: 'center', animation: 'dmEntra 2.6s cubic-bezier(.2,.8,.2,1) both' }}>
           <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.3em', fontSize: '.95rem', color: ROJO, textShadow: `2px 2px 0 ${NEGRO}`, animation: 'dmTiembla .3s linear 2' }}>¡SE CAYÓ!</div>
           <div style={{ fontFamily: FG, fontWeight: 900, fontSize: 'clamp(3.6rem, 18vw, 6rem)', lineHeight: .85, color: '#fff', whiteSpace: 'nowrap', textShadow: `4px 4px 0 ${NEGRO}, 0 0 30px ${LIMA}88` }}>{fin.toques}<span style={{ fontSize: '.4em', color: LIMA, marginLeft: 8 }}>DOMINADAS</span></div>
           {fin.nuevo && <div style={{ display: 'inline-block', marginTop: 8, padding: '4px 12px', background: LIMA, color: NEGRO, fontFamily: FC, fontWeight: 900, letterSpacing: '.22em', fontSize: '.9rem', transform: 'skewX(-10deg)' }}>¡NUEVO RÉCORD!</div>}
