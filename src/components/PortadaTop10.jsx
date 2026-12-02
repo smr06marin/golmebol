@@ -71,7 +71,7 @@ function Columna({ j, i, elegido, hayElegido, ancho, alto, onClick }) {
         {esEquipo
           ? <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: alto * .14, background: 'linear-gradient(180deg, #232a35, #151a21)' }}><Escudo url={j.escudo} nombre={j.nombre} size={Math.round(ancho * .7)}/></span>
           : j.foto
-            ? <FotoEncuadrada url={j.foto} alt={j.nombre} ancho={ancho} alto={alto} caraAlto={0.3} ojosY={0.42}/>
+            ? <FotoEncuadrada url={j.foto} alt={j.nombre} ancho={ancho} alto={alto} caraAlto={0.3} ojosY={0.42} foco={j.foco} detectar={false}/>
             : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1a1f26', fontFamily: FD, fontSize: ancho * .4, color: '#39414d' }}>{iniciales(j.nombre)}</span>}
       </span>
       {elegido && <span aria-hidden="true" style={{ position: 'absolute', left: '12%', right: '12%', top: alto - 6, height: 2, borderRadius: 2, background: LIMA, boxShadow: `0 0 14px ${LIMA}` }}/>}

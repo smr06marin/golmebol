@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { sinMovimiento } from '../lib/efectos'
+import { sinMovimiento, modoLiviano } from '../lib/efectos'
 
 // ── Efectos "de videojuego" del inicio ───────────────────────────────────────────────────────────
 //  · FondoEstadio: luces de estadio que barren el fondo + chispas que suben, y todo se mueve un poco con el dedo o
@@ -17,7 +17,10 @@ export function FondoEstadio() {
     const cv = lienzo.current
     if (!cv || sinMovimiento()) return undefined
     const ctx = cv.getContext('2d')
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1)
+    // Luz suave: no necesita alta resolución (pintar el lienzo grande en cada cuadro era lo que más gastaba)
+    const dpr = 1
+    const liviano = modoLiviano()          // dentro de Instagram/Facebook o celular con poca memoria: se pinta una vez y queda quieto
+    let ultimoCuadro = 0
     let W = 0, H = 0, raf = 0, visible = true, t0 = performance.now()
     const medir = () => { const r = cv.getBoundingClientRect(); W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0) }
     medir()
@@ -37,8 +40,10 @@ export function FondoEstadio() {
       ctx.closePath(); ctx.fill()
     }
     const pintar = ahora => {
-      raf = requestAnimationFrame(pintar)
-      if (!visible || document.hidden) return
+      if (!liviano) raf = requestAnimationFrame(pintar)
+      if (!liviano && (!visible || document.hidden)) return
+      if (!liviano && ahora - ultimoCuadro < 32) return      // ~30 cuadros por segundo es suficiente para la luz
+      ultimoCuadro = ahora
       const t = (ahora - t0) / 1000
       px += (mx - px) * .05; py += (my - py) * .05
       ctx.clearRect(0, 0, W, H)
@@ -60,8 +65,9 @@ export function FondoEstadio() {
     raf = requestAnimationFrame(pintar)
     const io = new IntersectionObserver(e => { visible = e[0].isIntersecting })
     io.observe(cv)
-    window.addEventListener('resize', medir)
-    return () => { cancelAnimationFrame(raf); io.disconnect(); window.removeEventListener('resize', medir); window.removeEventListener('pointermove', mover); window.removeEventListener('touchmove', mover) }
+    const alCambiarTamano = () => { medir(); if (liviano) pintar(performance.now()) }   // quieto: se vuelve a pintar una vez
+    window.addEventListener('resize', alCambiarTamano)
+    return () => { cancelAnimationFrame(raf); io.disconnect(); window.removeEventListener('resize', alCambiarTamano); window.removeEventListener('pointermove', mover); window.removeEventListener('touchmove', mover) }
   }, [])
   return <canvas ref={lienzo} aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 0 }}/>
 }

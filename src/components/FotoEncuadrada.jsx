@@ -24,7 +24,7 @@ function calcularEncuadre(f, nw, nh, W, H, caraAlto, ojosY) {
   return { left, top, width: w, height: h }
 }
 
-function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY }) {
+function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY, foco, detectar }) {
   const src = urlImagenReducida(url, ladoPara(ancho, alto))
   const caja = useRef(null)
   const [enc, setEnc] = useState(null)
@@ -47,14 +47,15 @@ function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY }) {
     img.crossOrigin = 'anonymous'
     img.decoding = 'async'
     img.onload = async () => {
-      const f = await focoDeFoto(url, img)
+      // foco ya calculado (lo trae el Top 10 de la portada): no se busca nada en este celular
+      const f = foco && Number.isFinite(foco.cx) ? foco : await focoDeFoto(url, img, { detectar })
       if (!vivo || !f) return
       setEnc(calcularEncuadre(f, img.naturalWidth, img.naturalHeight, ancho, alto, caraAlto, ojosY))
     }
     img.onerror = () => { if (img.src !== url) img.src = url } // si la versión reducida falla, con la original
     img.src = src
     return () => { vivo = false }
-  }, [visible, url, src, ancho, alto, caraAlto, ojosY])
+  }, [visible, url, src, ancho, alto, caraAlto, ojosY, foco, detectar])
 
   return (
     <div ref={caja} style={{ position: 'relative', width: ancho, height: alto, overflow: 'hidden' }}>
@@ -66,8 +67,9 @@ function FotoConEncuadre({ url, alt, ancho, alto, caraAlto, ojosY }) {
   )
 }
 
-export default function FotoEncuadrada({ url, alt = '', ancho, alto, caraAlto = 0.5, ojosY = 0.46 }) {
+// foco: dónde está la cara, ya calculado ({ cx, ojos, ancho, alto }); detectar = false: no usa el detector en este celular
+export default function FotoEncuadrada({ url, alt = '', ancho, alto, caraAlto = 0.5, ojosY = 0.46, foco = null, detectar = true }) {
   if (!url) return null
   // key = url: si cambia la foto, arranca de cero (sin el encuadre de la foto anterior)
-  return <FotoConEncuadre key={url} url={url} alt={alt} ancho={ancho} alto={alto} caraAlto={caraAlto} ojosY={ojosY}/>
+  return <FotoConEncuadre key={url} url={url} alt={alt} ancho={ancho} alto={alto} caraAlto={caraAlto} ojosY={ojosY} foco={foco} detectar={detectar}/>
 }

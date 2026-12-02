@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { supabaseSilent } from './supabase'
 
 // ── Registro de visitas del sitio público ───────────────────────────────────
 // Guarda cada visita con un id de sesión del navegador y el tipo de
@@ -13,8 +13,9 @@ export function registrarVisita(pagina, torneoId = null) {
       sessionStorage.setItem('golmebol_sid', sid)
     }
     const dispositivo = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'movil' : 'pc'
-    supabase.from('site_visitas')
+    // Sin el aviso «Cambios guardados»: es algo interno, la persona no guardó nada
+    supabaseSilent.from('site_visitas')
       .insert({ pagina, torneo_id: torneoId, session_id: sid, dispositivo })
       .then(() => {}, () => {})
-  } catch (e) { /* nunca romper la página por una visita */ }
+  } catch { /* nunca romper la página por una visita */ }
 }

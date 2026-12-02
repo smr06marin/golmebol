@@ -10,6 +10,8 @@
 // Si el detector no carga (sin internet, celular muy viejo) o no encuentra cara,
 // devuelve null y la tarjeta usa el encuadre de siempre.
 
+import { modoLiviano } from './efectos'
+
 const PREFIJO = 'gm_foco_v1:'
 const CARPETA_MODELO = '/modelos-rostro'
 const LADO_MAX = 512          // la foto se achica a esto antes de buscar la cara (más rápido)
@@ -80,10 +82,13 @@ function enCola(tarea) {
 }
 
 // Con memoria en el celular y sin gastar datos en conexiones "ahorro de datos".
-export async function focoDeFoto(url, img) {
+// detectar = false: solo lo que ya está guardado en el celular (no descarga el detector, que pesa ~2 MB y en
+// celulares flojos o dentro de Instagram dejaba la página negra y pegada).
+export async function focoDeFoto(url, img, { detectar = true } = {}) {
   if (!url || !img) return null
   const guardado = leerCache(url)
   if (guardado !== undefined) return guardado
+  if (!detectar || modoLiviano()) return null
   if (enCurso.has(url)) return enCurso.get(url)
   const busqueda = (async () => {
     try {

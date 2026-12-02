@@ -2,6 +2,32 @@ import { supabase } from './supabase'
 import { obtenerPesados, obtenerExtras, listaMedia, componentes, contar, aMedia, MIN_PJ_MEDIA } from './mediaJugador'
 import { obtenerAgregado } from './rankingsJugadores'
 import { campeonDeFinal } from './campeonesRecientes'
+import { focoDeFoto } from './focoRostro'
+import { urlImagenReducida } from './imagenMini'
+
+// Dónde está la cara en la foto de cada jugador del Top 10. Se calcula aquí (en el celular del administrador, al
+// actualizar el Top 10) y queda guardado en la "foto" del Top 10: así la gente que entra a la portada NO descarga el
+// detector de caras (pesa ~2 MB y dentro de Instagram dejaba la página negra y pegada).
+function cargarImagen(src) {
+  return new Promise(res => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    const t = setTimeout(() => res(null), 12000)
+    img.onload = () => { clearTimeout(t); res(img) }
+    img.onerror = () => { clearTimeout(t); res(null) }
+    img.src = src
+  })
+}
+async function ponerFocos(lista) {
+  for (const j of lista || []) {
+    if (!j.foto) continue
+    try {
+      const img = await cargarImagen(urlImagenReducida(j.foto, 512))
+      const f = img ? await focoDeFoto(j.foto, img) : null
+      if (f) j.foco = { cx: +f.cx.toFixed(4), ojos: +f.ojos.toFixed(4), ancho: +f.ancho.toFixed(4), alto: +f.alto.toFixed(4) }
+    } catch { /* sin foco: sale con el encuadre de siempre */ }
+  }
+}
 
 // ── TOP 10 de la portada: jugadores, arqueros y equipos con mejor MEDIA de Golmebol ──────────────────
 // JUGADORES y ARQUEROS: la media es la misma que ve cada jugador en su app (lib/mediaJugador.js); se calcula aquí
@@ -178,7 +204,8 @@ async function armarTopEquipos() {
 // Los tres Top 10 juntos
 export async function armarTops() {
   const [j, equipos] = await Promise.all([armarTopJugadores(), armarTopEquipos().catch(() => [])])
-  return { v: 2, jugadores: j.jugadores, arqueros: j.arqueros, equipos }
+  await ponerFocos([...(j.jugadores || []), ...(j.arqueros || [])])
+  return { v: 2, f: 1, jugadores: j.jugadores, arqueros: j.arqueros, equipos }
 }
 
 // Guarda la foto de los Top 10 en la portada (sin tocar lo demás de la portada). Solo funciona para administradores.
@@ -187,7 +214,8 @@ export async function actualizarTop10Portada({ forzar = false } = {}) {
   const { data, error } = await supabase.from('site_config').select('portada_inicio').eq('id', true).maybeSingle()
   if (error) return { ok: false, error: error.message }
   const actual = data?.portada_inicio || {}
-  const reciente = actual.top10?.t && actual.top10?.v === 2 && Date.now() - actual.top10.t < CADA_CUANTO
+  // f: 1 = ya trae dónde está la cara de cada foto (si no, se rehace aunque sea reciente)
+  const reciente = actual.top10?.t && actual.top10?.v === 2 && actual.top10?.f === 1 && Date.now() - actual.top10.t < CADA_CUANTO
   if (!forzar && (actual.modo !== 'top10' || reciente)) return { ok: true, sinCambios: true, top10: actual.top10 || null }
   const tops = await armarTops()
   if (!tops.jugadores.length && !tops.arqueros.length && !tops.equipos.length) return { ok: false, error: 'Todavía no hay jugadores ni equipos con media (se necesitan 3 partidos)' }
