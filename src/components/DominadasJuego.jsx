@@ -24,7 +24,7 @@ const RETOS = ['LA BARRERA', 'DOBLE MURO', 'EL PORTERO', 'VENDAVAL']
 const nivelDe = t => Math.floor(t / 5) + 1
 const retoDe = t => (t >= 15 ? Math.floor((t - 15) / 15) : -1)          // -1 = todavía sin obstáculos
 const tamDe = n => Math.max(44, 58 - (n - 1) * 2)                        // el balón se achica con el nivel
-const MARGEN_TOQUE = 26                                                  // zona extra alrededor del balón que también cuenta como toque
+const MARGEN_TOQUE = 5                                                  // zona extra alrededor del balón que también cuenta como toque
 const LIBRE_DERECHA = 80                                                 // abajo a la derecha está el botón del chat: el balón no se queda debajo
 const dosCifras = n => String(n).padStart(2, '0')
 
@@ -204,7 +204,7 @@ export default function Dominadas({ contenedor }) {
     if (!s || !bola.current) return
     const r = bola.current.getBoundingClientRect()
     const n = nivelDe(juego.current.toques)
-    const lado = Math.max(-1.3, Math.min(1.3, (r.left + r.width / 2 - e.clientX) / (tamDe(n) / 2 + 10)))   // se patea hacia el lado contrario del toque
+    const lado = Math.max(-1.3, Math.min(1.3, (r.left + r.width / 2 - e.clientX) / (tamDe(n) / 2 + MARGEN_TOQUE)))   // se patea hacia el lado contrario del toque
     s.vx = lado * 5 + (Math.random() - .5) * (2 + n * .7)
     s.vy = -(11.5 + Math.min(n, 8) * .35 + Math.random() * 2.5)
     s.enAire = true
