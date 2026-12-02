@@ -23,7 +23,9 @@ const RETOS = ['LA BARRERA', 'DOBLE MURO', 'EL PORTERO', 'VENDAVAL']
 
 const nivelDe = t => Math.floor(t / 5) + 1
 const retoDe = t => (t >= 15 ? Math.floor((t - 15) / 15) : -1)          // -1 = todavía sin obstáculos
-const tamDe = n => Math.max(34, 50 - (n - 1) * 2)                        // el balón se achica con el nivel
+const tamDe = n => Math.max(44, 58 - (n - 1) * 2)                        // el balón se achica con el nivel
+const MARGEN_TOQUE = 26                                                  // zona extra alrededor del balón que también cuenta como toque
+const LIBRE_DERECHA = 80                                                 // abajo a la derecha está el botón del chat: el balón no se queda debajo
 const dosCifras = n => String(n).padStart(2, '0')
 
 const CSS = `
@@ -35,27 +37,31 @@ const CSS = `
 @keyframes dmFlecha { 0% { transform: translateX(0) } 50% { transform: translateX(8px) } 100% { transform: translateX(0) } }
 `
 
-// ── El balón: negro con costuras verdes y el logo de Golmebol ──
+// ── El balón: blanco (se ve bien sobre el fondo oscuro), paneles negros y el logo de Golmebol al centro ──
 function DibujoBalon({ size }) {
   const pent = (cx, cy, r, rot = -90) => Array.from({ length: 5 }, (_, i) => { const a = (rot + i * 72) * Math.PI / 180; return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}` }).join(' ')
+  const rayos = [0, 72, 144, 216, 288].map(a => (a - 90) * Math.PI / 180)
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true" style={{ display: 'block' }}>
       <defs>
-        <radialGradient id="dmCuero" cx="34%" cy="28%" r="80%"><stop offset="0" stopColor="#3a4250"/><stop offset=".45" stopColor="#151a21"/><stop offset="1" stopColor="#020304"/></radialGradient>
-        <radialGradient id="dmBrillo" cx="32%" cy="24%" r="30%"><stop offset="0" stopColor="#fff" stopOpacity=".55"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></radialGradient>
+        <radialGradient id="dmCuero" cx="36%" cy="30%" r="78%"><stop offset="0" stopColor="#ffffff"/><stop offset=".55" stopColor="#eef1f4"/><stop offset=".85" stopColor="#c3cad2"/><stop offset="1" stopColor="#8d96a1"/></radialGradient>
+        <radialGradient id="dmBrillo" cx="32%" cy="24%" r="26%"><stop offset="0" stopColor="#fff" stopOpacity=".9"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></radialGradient>
         <clipPath id="dmCirculo"><circle cx="50" cy="50" r="47"/></clipPath>
       </defs>
       <circle cx="50" cy="50" r="48" fill="url(#dmCuero)"/>
-      <g clipPath="url(#dmCirculo)" fill="none" stroke={LIMA} strokeWidth="2.4" strokeLinejoin="round" opacity=".95">
-        <polygon points={pent(50, 50, 21)}/>
-        {[0, 72, 144, 216, 288].map(a => { const r = (a - 90) * Math.PI / 180; return <polygon key={a} points={pent(50 + Math.cos(r) * 44, 50 + Math.sin(r) * 44, 17, a + 90)}/> })}
-        {[0, 72, 144, 216, 288].map(a => { const r = (a - 90) * Math.PI / 180; return <line key={'l' + a} x1={50 + Math.cos(r) * 21} y1={50 + Math.sin(r) * 21} x2={50 + Math.cos(r) * 31} y2={50 + Math.sin(r) * 31}/> })}
+      <g clipPath="url(#dmCirculo)">
+        {/* Costuras */}
+        <g fill="none" stroke="#5d6672" strokeWidth="1.6" strokeLinejoin="round">
+          {rayos.map((r, k) => <line key={k} x1={50 + Math.cos(r) * 21} y1={50 + Math.sin(r) * 21} x2={50 + Math.cos(r) * 30} y2={50 + Math.sin(r) * 30}/>)}
+        </g>
+        {/* Paneles negros del borde */}
+        {rayos.map((r, k) => <polygon key={'p' + k} points={pent(50 + Math.cos(r) * 45, 50 + Math.sin(r) * 45, 16, k * 72 + 90)} fill="#11151b"/>)}
       </g>
-      {/* El logo de Golmebol en el centro */}
-      <polygon points={pent(50, 50, 19.5)} fill="#0b0f14"/>
+      {/* Panel central negro con el logo de Golmebol */}
+      <polygon points={pent(50, 50, 21)} fill="#11151b" stroke={LIMA} strokeWidth="1.6" strokeLinejoin="round"/>
       <image href="/marca/watermark-logo.png" x="36" y="38.5" width="28" height="23" preserveAspectRatio="xMidYMid meet"/>
       <circle cx="50" cy="50" r="48" fill="url(#dmBrillo)"/>
-      <circle cx="50" cy="50" r="47.5" fill="none" stroke={LIMA} strokeOpacity=".55" strokeWidth="1.5"/>
+      <circle cx="50" cy="50" r="47.5" fill="none" stroke="#0b0e12" strokeOpacity=".5" strokeWidth="1.5"/>
     </svg>
   )
 }
@@ -114,7 +120,7 @@ export default function Dominadas({ contenedor }) {
     const caja = contenedor?.current
     if (!caja || sinMovimiento()) return undefined
     let raf = 0, visible = true, ultimo = performance.now(), t = 0
-    const s = { x: caja.clientWidth * .74, y: -60, vx: 1.2, vy: 0, giro: 0, enAire: true }
+    const s = { x: caja.clientWidth * .45, y: -60, vx: 1.2, vy: 0, giro: 0, enAire: true }
     fisica.current = s
     const paso = ahora => {
       raf = requestAnimationFrame(paso)
@@ -138,7 +144,8 @@ export default function Dominadas({ contenedor }) {
       s.x += s.vx * dt; s.y += s.vy * dt
       s.giro += s.vx * 2.4 * dt
       if (s.x < 4) { s.x = 4; s.vx = Math.abs(s.vx) * .8 }
-      if (s.x > W - tam - 4) { s.x = W - tam - 4; s.vx = -Math.abs(s.vx) * .8 }
+      const derecha = s.y > piso - 110 ? W - tam - LIBRE_DERECHA : W - tam - 4      // abajo a la derecha está el botón del chat
+      if (s.x > derecha) { s.x = derecha; s.vx = -Math.abs(s.vx) * .8 }
       if (s.y < -tam * 3) { s.y = -tam * 3; s.vy = Math.abs(s.vy) * .3 }
       // Obstáculos: se dibujan y el balón rebota en ellos
       const obs = obstaculos(rt, t, vel)
@@ -192,11 +199,12 @@ export default function Dominadas({ contenedor }) {
 
   const patear = e => {
     e.preventDefault()
+    if (e.pointerType === 'mouse' && e.button !== 0) return                    // solo el clic normal
     const s = fisica.current
     if (!s || !bola.current) return
     const r = bola.current.getBoundingClientRect()
     const n = nivelDe(juego.current.toques)
-    const lado = (r.left + r.width / 2 - e.clientX) / (r.width / 2)          // se patea hacia el lado contrario del toque
+    const lado = Math.max(-1.3, Math.min(1.3, (r.left + r.width / 2 - e.clientX) / (tamDe(n) / 2 + 10)))   // se patea hacia el lado contrario del toque
     s.vx = lado * 5 + (Math.random() - .5) * (2 + n * .7)
     s.vy = -(11.5 + Math.min(n, 8) * .35 + Math.random() * 2.5)
     s.enAire = true
@@ -237,9 +245,11 @@ export default function Dominadas({ contenedor }) {
 
       {/* El balón */}
       <span ref={sombra} aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: size * .8, height: 9, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(0,0,0,.8), transparent)', pointerEvents: 'none', zIndex: 4 }}/>
-      <button ref={bola} type="button" onPointerDown={patear} aria-label="Patear el balón"
-        style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, padding: 0, border: 'none', background: 'none', cursor: 'pointer', zIndex: 6, touchAction: 'none', willChange: 'transform',
-          filter: `drop-shadow(0 8px 12px rgba(0,0,0,.6)) drop-shadow(0 0 12px ${LIMA}55)`, WebkitTapHighlightColor: 'transparent', transition: 'width .3s, height .3s' }}>
+      {/* El botón es más grande que el balón (MARGEN_TOQUE a cada lado) para que un toque un poco por fuera también cuente */}
+      <button ref={bola} type="button" onPointerDown={patear} onContextMenu={e => e.preventDefault()} aria-label="Patear el balón"
+        style={{ position: 'absolute', left: -MARGEN_TOQUE, top: -MARGEN_TOQUE, width: size + MARGEN_TOQUE * 2, height: size + MARGEN_TOQUE * 2, padding: MARGEN_TOQUE, margin: 0, border: 'none', outline: 'none', background: 'transparent', cursor: 'pointer', zIndex: 6,
+          touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent', willChange: 'transform',
+          filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.7)) drop-shadow(0 0 10px rgba(255,255,255,.35))', transition: 'width .3s, height .3s' }}>
         <DibujoBalon size={size}/>
       </button>
 
