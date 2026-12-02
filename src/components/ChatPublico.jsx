@@ -124,6 +124,9 @@ function ChatInterno() {
   const [aviso, setAviso] = useState('')
   const [visto, setVisto] = useState(() => leer(K_VISTO))
   const [globo, setGlobo] = useState(() => !leer(K_GLOBO, sessionStorage))
+  // En el inicio el globito NO sale de una: espera a que la persona baje un poco (o 20 segundos) y nunca encima de
+  // otra ventana (por ejemplo la del campeón). Así no se juntan varias cosas flotando al entrar.
+  const [globoListo, setGloboListo] = useState(false)
   const [ahora, setAhora] = useState(() => Date.now())
   const [torneo, setTorneo] = useState(null) // { id, name, wa, organizador }
   const panelRef = useRef(null)
@@ -283,6 +286,16 @@ function ChatInterno() {
     if (viendoChat && ultimoSoporte) setVisto(ultimoSoporte)
     setAbierto(false)
   }
+  useEffect(() => {
+    if (!esInicio || !globo || globoListo) return undefined
+    let iv = null
+    const listo = () => { if (!document.querySelector('[role="dialog"][aria-modal="true"]')) setGloboListo(true) }
+    const alBajar = () => { if (window.scrollY > 500) listo() }
+    const t = setTimeout(() => { listo(); iv = setInterval(listo, 2000) }, 20000)
+    window.addEventListener('scroll', alBajar, { passive: true })
+    return () => { clearTimeout(t); if (iv) clearInterval(iv); window.removeEventListener('scroll', alBajar) }
+  }, [esInicio, globo, globoListo])
+
   function abrir() { setAbierto(true); setGlobo(false); guardar(K_GLOBO, '1', sessionStorage) }
   function cerrarGlobo() { setGlobo(false); guardar(K_GLOBO, '1', sessionStorage) }
 
@@ -420,16 +433,19 @@ function ChatInterno() {
     <>
       {!abierto && (
         <>
-          {esInicio && globo && (
-            <div style={{ position: 'fixed', right: '14px', bottom: `calc(${bottomFab} + 66px)`, zIndex: 120, maxWidth: 'min(270px, calc(100vw - 40px))', background: '#fff', color: '#202124', borderRadius: '14px 14px 4px 14px', padding: '11px 36px 11px 14px', fontSize: '.82rem', lineHeight: 1.4, fontWeight: '600', boxShadow: '0 8px 28px rgba(0,0,0,.4)' }}>
-              ¿Quieres organizar tu torneo o tener reservas para tu cancha? <span style={{ color: '#6c35de', fontWeight: '800' }}>Escríbenos aquí.</span>
-              <button onClick={cerrarGlobo} aria-label="Cerrar este mensaje" style={{ position: 'absolute', top: '2px', right: '2px', width: '34px', height: '34px', border: 'none', background: 'none', color: '#80868b', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={16} /></button>
+          {esInicio && globo && globoListo && (
+            <div style={{ position: 'fixed', right: '14px', bottom: `calc(${bottomFab} + 66px)`, zIndex: 120, maxWidth: 'min(270px, calc(100vw - 40px))', background: '#141a22', color: '#fff', border: '1px solid rgba(200,245,60,.35)', borderRadius: '14px 14px 4px 14px', padding: '11px 36px 11px 14px', fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", fontSize: '.82rem', lineHeight: 1.4, fontWeight: '600', boxShadow: '0 10px 30px rgba(0,0,0,.5)' }}>
+              ¿Quieres organizar tu torneo o tener reservas para tu cancha? <span style={{ color: '#c8f53c', fontWeight: '800' }}>Escríbenos aquí.</span>
+              <button onClick={cerrarGlobo} aria-label="Cerrar este mensaje" style={{ position: 'absolute', top: '2px', right: '2px', width: '34px', height: '34px', border: 'none', background: 'none', color: 'rgba(255,255,255,.55)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={16} /></button>
             </div>
           )}
+          {/* En el inicio: botón con los colores de la página (verde lima) y en el celular solo el ícono, para no tapar */}
           <button onClick={abrir} aria-label="Abrir el chat con Golmebol"
-            style={{ position: 'fixed', right: '14px', bottom: bottomFab, zIndex: 120, minWidth: '56px', height: '56px', padding: '0 18px 0 16px', borderRadius: '28px', border: 'none', cursor: 'pointer', background: 'linear-gradient(135deg,#1a73e8,#6c35de)', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 6px 20px rgba(26,115,232,.45)', fontSize: '.86rem', fontWeight: '700' }}>
+            style={esInicio
+              ? { position: 'fixed', right: '14px', bottom: bottomFab, zIndex: 120, width: isMobile ? '54px' : 'auto', minWidth: '54px', height: '54px', padding: isMobile ? 0 : '0 20px 0 16px', borderRadius: '27px', border: 'none', cursor: 'pointer', background: '#c8f53c', color: '#10160a', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 8px 24px rgba(0,0,0,.45), 0 0 0 4px rgba(200,245,60,.12)', fontSize: '.86rem', fontWeight: '800' }
+              : { position: 'fixed', right: '14px', bottom: bottomFab, zIndex: 120, minWidth: '56px', height: '56px', padding: '0 18px 0 16px', borderRadius: '28px', border: 'none', cursor: 'pointer', background: 'linear-gradient(135deg,#1a73e8,#6c35de)', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 6px 20px rgba(26,115,232,.45)', fontSize: '.86rem', fontWeight: '700' }}>
             <MessageCircle size={22} />
-            <span>{esInicio ? 'Escríbenos' : 'Ayuda'}</span>
+            {!(esInicio && isMobile) && <span>{esInicio ? 'Escríbenos' : 'Ayuda'}</span>}
             {sinLeer > 0 && <span style={{ position: 'absolute', top: '-4px', right: '-2px', minWidth: '20px', height: '20px', borderRadius: '10px', background: '#d93025', color: '#fff', fontSize: '.7rem', fontWeight: '800', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', border: '2px solid #fff' }}>{sinLeer}</span>}
           </button>
         </>

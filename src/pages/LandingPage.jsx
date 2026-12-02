@@ -19,6 +19,7 @@ import { precargarPaginaTorneo, prefetchTorneoPublico, propsPrefetchTorneo } fro
 import PartidosDelDia from '../components/PartidosDelDia'
 import FelicitacionCampeon from '../components/FelicitacionCampeon'
 import PortadaTop10 from '../components/PortadaTop10'
+import TituloSeccion, { FD, FC } from '../components/TituloSeccion'
 import BotonTransmision from '../components/BotonTransmision'
 import { urlMini, alFallarMini, urlImagenReducida } from '../lib/imagenMini'
 import { ubicacionDeTorneo, textoUbicacion, claveTexto, tituloSiGrita } from '../lib/ubicaciones'
@@ -35,14 +36,15 @@ const REDES_GOLMEBOL = [
   { id: 'youtube',   nombre: 'YouTube',   cuenta: '@golmebol',         href: 'https://www.youtube.com/@golmebol', Icono: FaYoutube, color: '#ff0000' },
 ]
 
+// Paleta única del inicio: azul noche + verde lima (igual que la portada del Top 10 y los perfiles)
 const S = {
-  bg:      '#0a0a0a',
-  bg2:     '#111111',
-  card:    '#161616',
-  card2:   '#1c1c1c',
-  border:  '#2a2a2a',
-  green:   '#6fcf3d',
-  greenDk: '#4ca82a',
+  bg:      '#0b0e12',
+  bg2:     '#10151c',
+  card:    '#141a22',
+  card2:   '#19202a',
+  border:  '#232b36',
+  green:   '#c8f53c',
+  greenDk: '#8fd13a',
   red:     '#e5433d',
   gold:    '#f5a623',
   text:    '#ffffff',
@@ -849,29 +851,29 @@ export default function LandingPage({ modo = 'inicio' }) {
         @media (pointer: coarse) { .gm-carousel-flecha { display: none !important } }
         .gm-hover:hover { filter: brightness(1.08) }
         .gm-cristal { background: rgba(14,14,14,.66); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.16); color: #fff; font-family: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: border-color .15s ease, background .15s ease, transform .1s ease }
-        .gm-cristal:hover { border-color: rgba(111,207,61,.55) }
+        .gm-cristal:hover { border-color: rgba(200,245,60,.55) }
         .gm-cristal:active { transform: scale(.985) }
-        .gm-buscar-hero { box-shadow: 0 12px 34px rgba(0,0,0,.5), 0 0 0 1px rgba(111,207,61,.28) }
-        .gm-buscar-hero:hover { border-color: rgba(111,207,61,.7) }
-        .gm-fantasma { background: transparent; border: 1px solid rgba(111,207,61,.5); color: #6fcf3d; font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .15s ease, border-color .15s ease, transform .1s ease }
-        .gm-fantasma:hover { background: rgba(111,207,61,.12); border-color: #6fcf3d }
+        .gm-buscar-hero { box-shadow: 0 12px 34px rgba(0,0,0,.5), 0 0 0 1px rgba(200,245,60,.28) }
+        .gm-buscar-hero:hover { border-color: rgba(200,245,60,.7) }
+        .gm-fantasma { background: transparent; border: 1px solid rgba(200,245,60,.5); color: #c8f53c; font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .15s ease, border-color .15s ease, transform .1s ease }
+        .gm-fantasma:hover { background: rgba(200,245,60,.12); border-color: #c8f53c }
         .gm-fantasma:active { transform: scale(.985) }
         .gm-tarjeta-org { transition: border-color .2s ease }
-        .gm-tarjeta-org:hover { border-color: rgba(111,207,61,.38) !important }
+        .gm-tarjeta-org:hover { border-color: rgba(200,245,60,.38) !important }
         /* Torneos: cuadrícula de escudos (2 columnas en celular) */
         .gm-tg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
         @media (min-width: 640px) { .gm-tg { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px } }
         @media (min-width: 960px) { .gm-tg { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
-        .gm-tcard { display: flex; flex-direction: column; align-items: center; text-align: center; background: #161616; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px 10px 14px; cursor: pointer; color: #fff; font-family: inherit; min-width: 0; -webkit-tap-highlight-color: transparent; transition: border-color .15s ease, background .15s ease }
-        .gm-tcard:hover { border-color: #3a3a3a; background: #1a1a1a }
-        .gm-tcard:active { background: #1c1c1c }
+        .gm-tcard { display: flex; flex-direction: column; align-items: center; text-align: center; background: #141a22; border: 1px solid #232b36; border-radius: 16px; padding: 16px 10px 14px; cursor: pointer; color: #fff; font-family: inherit; min-width: 0; -webkit-tap-highlight-color: transparent; transition: border-color .15s ease, background .15s ease }
+        .gm-tcard:hover { border-color: #2e3846; background: #19202a }
+        .gm-tcard:active { background: #19202a }
         .gm-tnom { font-weight: 800; font-size: .84rem; line-height: 1.2; margin-top: 10px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; min-height: 2.4em }
-        .gm-tbusca:focus-within { border-color: #6fcf3d !important }
+        .gm-tbusca:focus-within { border-color: #c8f53c !important }
         /* Portada del inicio: una foto para computador y otra (vertical) para celular */
         .gm-hero-portada { min-height: clamp(440px, 34vw, 600px) }
         .gm-portada-movil { display: none }
         .gm-redes { position: absolute; top: 14px; left: 0; right: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; flex-wrap: nowrap }
-        .gm-redes-tit { font-size: .66rem; font-weight: 900; letter-spacing: .12em; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.7); margin-right: 2px }
+        .gm-redes-tit { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; font-size: .84rem; font-weight: 700; letter-spacing: .2em; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.7); margin-right: 2px }
         .gm-red { box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 13px; border-radius: 999px; text-decoration: none; color: #fff; font-size: .8rem; font-weight: 800; justify-content: center }
         .gm-red-cuenta { display: none }
         @media (min-width: 900px) { .gm-red-cuenta { display: inline } .gm-red { padding: 0 16px 0 14px } }
@@ -892,27 +894,27 @@ export default function LandingPage({ modo = 'inicio' }) {
           .gm-hdr-logo { height: 28px !important; width: 28px !important }
           .gm-hdr-nom { white-space: nowrap }
           .gm-hdr-btns { gap: 6px !important }
-          .gm-hdr-ing { padding: 9px 12px !important; font-size: .78rem !important }
-          .gm-hdr-adm { padding: 9px 11px !important; font-size: .74rem !important }
-          .gm-hdr-nom { font-size: .95rem !important }
+          .gm-hdr-ing { padding: 9px 12px !important; font-size: .9rem !important }
+          .gm-hdr-adm { padding: 9px 11px !important; font-size: .86rem !important }
+          .gm-hdr-nom { font-size: 1.35rem !important }
         }
       `}</style>
 
-      {/* ── Header: fondo claro, como el mockup ── */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 50, background: '#ffffff', borderBottom: '1px solid #eaeaea' }}>
+      {/* ── Header: azul noche, como el resto de la página ── */}
+      <div style={{ position: 'sticky', top: 0, zIndex: 50, background: 'rgba(11,14,18,.92)', WebkitBackdropFilter: 'blur(12px)', backdropFilter: 'blur(12px)', borderBottom: '1px solid rgba(255,255,255,.07)' }}>
         <div className="gm-hdr-in" style={{ maxWidth: '1120px', margin: '0 auto', padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
           <div className="gm-hdr-marca" onClick={() => { if (soloTorneos) navigate('/') }} style={{ display: 'flex', alignItems: 'center', gap: '9px', cursor: soloTorneos ? 'pointer' : undefined }}>
-            <img className="gm-hdr-logo" src="/icon-192.png" alt="Golmebol" style={{ height: '34px', width: '34px', borderRadius: '9px', flexShrink: 0 }}/>
+            <img className="gm-hdr-logo" src="/icon-192.png" alt="Golmebol" style={{ height: '34px', width: '34px', borderRadius: '9px', flexShrink: 0, boxShadow: '0 0 0 1px rgba(255,255,255,.14)' }}/>
             <div style={{ minWidth: 0 }}>
-              <div className="gm-hdr-nom" style={{ fontWeight: 900, fontSize: '1.05rem', letterSpacing: '.01em', color: '#111', lineHeight: 1.1 }}>GOLMEBOL</div>
-              <div className="gm-hdr-sub" style={{ fontSize: '.6rem', fontWeight: 700, letterSpacing: '.08em', color: '#9a9a9a' }}>TORNEOS DE FÚTBOL</div>
+              <div className="gm-hdr-nom" style={{ fontFamily: FD, fontWeight: 400, fontSize: '1.55rem', letterSpacing: '.04em', color: '#fff', lineHeight: .95 }}>GOLMEBOL</div>
+              <div className="gm-hdr-sub" style={{ fontFamily: FC, fontSize: '.7rem', fontWeight: 700, letterSpacing: '.2em', color: 'rgba(255,255,255,.5)' }}>TORNEOS DE FÚTBOL</div>
             </div>
           </div>
           <div className="gm-hdr-btns" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button className="gm-hover gm-hdr-ing" onClick={() => navigate('/jugador/login')} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 20px', borderRadius: '10px', border: 'none', background: S.green, color: '#0a1a00', fontSize: '.85rem', fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            <button className="gm-hover gm-hdr-ing" onClick={() => navigate('/jugador/login')} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 20px', borderRadius: '10px', border: 'none', background: S.green, color: '#10160a', fontFamily: FC, fontSize: '.98rem', fontWeight: 700, letterSpacing: '.1em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
               <ArrowRight size={15}/> INGRESAR
             </button>
-            <button className="gm-hover gm-hdr-adm" onClick={() => navigate('/login')} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid #111', background: '#fff', color: '#111', fontSize: '.8rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            <button className="gm-hover gm-hdr-adm" onClick={() => navigate('/login')} style={{ padding: '10px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,.22)', background: 'transparent', color: '#fff', fontFamily: FC, fontSize: '.92rem', fontWeight: 700, letterSpacing: '.1em', cursor: 'pointer', whiteSpace: 'nowrap' }}>
               ADMIN
             </button>
           </div>
@@ -973,7 +975,7 @@ export default function LandingPage({ modo = 'inicio' }) {
               style={{ display: 'flex', alignItems: 'center', gap: '12px', width: '100%', boxSizing: 'border-box', height: '58px', padding: '0 8px 0 18px', borderRadius: '999px' }}>
               <Search size={20} color={S.green} style={{ flexShrink: 0 }}/>
               <span style={{ flex: 1, minWidth: 0, fontSize: '.95rem', fontWeight: 600, color: S.text2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Busca tu torneo o tu equipo</span>
-              <span style={{ width: '42px', height: '42px', borderRadius: '50%', background: S.green, color: '#0a1a00', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><ArrowRight size={19}/></span>
+              <span style={{ width: '42px', height: '42px', borderRadius: '50%', background: S.green, color: '#10160a', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><ArrowRight size={19}/></span>
             </button>
             {/* 2) Lo de siempre, más discreto y con la misma forma */}
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -1056,7 +1058,7 @@ export default function LandingPage({ modo = 'inicio' }) {
                       const activo = filtroTorneos === k
                       return (
                         <button key={k} onClick={() => { setFiltroTorneos(k); setVerTodosTorneos(false) }}
-                          style={{ flex: '0 0 auto', padding: '7px 14px', borderRadius: '999px', border: `1px solid ${activo ? S.green : S.border}`, background: activo ? 'rgba(111,207,61,.15)' : 'transparent', color: activo ? S.green : S.muted, fontSize: '.74rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          style={{ flex: '0 0 auto', padding: '7px 14px', borderRadius: '999px', border: `1px solid ${activo ? S.green : S.border}`, background: activo ? 'rgba(200,245,60,.15)' : 'transparent', color: activo ? S.green : S.muted, fontSize: '.74rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
                           {txt} <span style={{ opacity: .75 }}>{conteoTorneos[k]}</span>
                         </button>
                       )
@@ -1064,8 +1066,8 @@ export default function LandingPage({ modo = 'inicio' }) {
                 </div>
                 {hayFiltrosAttr && (
                   <button type="button" onClick={() => setPanelFiltros(v => !v)} aria-expanded={panelFiltros}
-                    style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px', border: `1px solid ${nFiltrosAttr || panelFiltros ? S.green : S.border}`, background: nFiltrosAttr ? 'rgba(111,207,61,.12)' : 'transparent', color: nFiltrosAttr || panelFiltros ? S.green : S.text2, fontSize: '.74rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
-                    <SlidersHorizontal size={13}/> Filtros{nFiltrosAttr > 0 && <span style={{ background: S.green, color: '#0a1a00', borderRadius: '999px', minWidth: '16px', height: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '.64rem', padding: '0 4px' }}>{nFiltrosAttr}</span>}
+                    style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px', border: `1px solid ${nFiltrosAttr || panelFiltros ? S.green : S.border}`, background: nFiltrosAttr ? 'rgba(200,245,60,.12)' : 'transparent', color: nFiltrosAttr || panelFiltros ? S.green : S.text2, fontSize: '.74rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    <SlidersHorizontal size={13}/> Filtros{nFiltrosAttr > 0 && <span style={{ background: S.green, color: '#10160a', borderRadius: '999px', minWidth: '16px', height: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '.64rem', padding: '0 4px' }}>{nFiltrosAttr}</span>}
                   </button>
                 )}
               </div>
@@ -1075,7 +1077,7 @@ export default function LandingPage({ modo = 'inicio' }) {
                 {FILTROS_TORNEO.filter(({ k }) => opcionesAttr[k].length > 1 || filtrosAttr[k]).map(({ k, titulo }) => (
                   <select key={k} value={filtrosAttr[k]} aria-label={`Filtrar por ${titulo.toLowerCase()}`}
                     onChange={e => { cambiarFiltroAttr(k, e.target.value); setVerTodosTorneos(false) }}
-                    style={{ maxWidth: '100%', padding: '7px 12px', borderRadius: '999px', border: `1px solid ${filtrosAttr[k] ? S.green : S.border}`, background: filtrosAttr[k] ? 'rgba(111,207,61,.12)' : S.card2, color: filtrosAttr[k] ? S.green : S.text2, fontSize: '.74rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    style={{ maxWidth: '100%', padding: '7px 12px', borderRadius: '999px', border: `1px solid ${filtrosAttr[k] ? S.green : S.border}`, background: filtrosAttr[k] ? 'rgba(200,245,60,.12)' : S.card2, color: filtrosAttr[k] ? S.green : S.text2, fontSize: '.74rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                     <option value="">{titulo}: todos</option>
                     {opcionesAttr[k].map(o => <option key={o.key} value={o.key}>{o.texto}</option>)}
                   </select>
@@ -1162,7 +1164,9 @@ export default function LandingPage({ modo = 'inicio' }) {
 
       {/* ── Escenarios / Escuelas ── */}
       {(escenarios.length > 0 || escuelas.length > 0) && (
-        <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '44px 16px 8px', display: 'grid', gridTemplateColumns: escenarios.length > 0 && escuelas.length > 0 ? 'repeat(auto-fit, minmax(260px, 1fr))' : '1fr', gap: '16px' }}>
+        <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
+        <TituloSeccion etiqueta="Reservas en línea" titulo="Reserva tu cancha" sub="Elige la cancha, el día y la hora desde tu celular."/>
+        <div style={{ display: 'grid', gridTemplateColumns: escenarios.length > 0 && escuelas.length > 0 ? 'repeat(auto-fit, minmax(260px, 1fr))' : '1fr', gap: '16px' }}>
           {escenarios.length > 0 && (() => {
             const fotos = escenarios.filter(e => e.imagen_fondo_url)
             const actual = fotos.length > 0 ? fotos[escenarioIdx % fotos.length] : null
@@ -1173,21 +1177,19 @@ export default function LandingPage({ modo = 'inicio' }) {
                     backgroundImage: actual ? `linear-gradient(180deg, rgba(10,10,10,.5) 0%, rgba(10,10,10,.82) 55%, rgba(10,10,10,.96) 100%), url(${urlImagenReducida(actual.imagen_fondo_url, 1200, 900)})` : `linear-gradient(160deg, ${S.card}, ${S.bg2})`,
                     backgroundSize: 'cover', backgroundPosition: 'center' }}/>
                 <div style={{ position: 'relative', zIndex: 1 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.16)', color: S.green, fontSize: '.64rem', fontWeight: 800, letterSpacing: '.14em', padding: '6px 12px', borderRadius: '999px', marginBottom: '12px' }}>
-                    <Building2 size={13}/> RESERVAS EN LÍNEA
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontFamily: FC, color: S.green, fontSize: '.78rem', fontWeight: 700, letterSpacing: '.2em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    <Building2 size={14}/> Escenario
                   </div>
-                  <div style={{ fontWeight: 900, fontSize: '1.4rem', lineHeight: 1.15, marginBottom: '4px', letterSpacing: '-.005em' }}>Reserva tu cancha</div>
-                  {actual?.name && <div style={{ fontWeight: 700, fontSize: '.86rem', color: S.text2, marginBottom: '8px' }}>{actual.name}</div>}
-                  <div style={{ fontSize: '.84rem', color: S.text2, marginBottom: '14px', lineHeight: 1.5, maxWidth: '460px' }}>Elige la cancha, el día y la hora, y reserva desde tu celular en menos de un minuto.</div>
+                  <div style={{ fontFamily: FD, fontSize: '2rem', lineHeight: .95, letterSpacing: '.02em', textTransform: 'uppercase', marginBottom: '12px' }}>{actual?.name || 'Canchas de Golmebol'}</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', marginBottom: '16px', fontSize: '.74rem', fontWeight: 700, color: S.text2 }}>
                     {['Elige la cancha', 'Día y hora', 'Reserva'].map((t, i) => (
                       <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                         {i > 0 && <ChevronRight size={13} color={S.muted}/>}
-                        <span><span style={{ color: S.green, fontWeight: 900 }}>{i + 1}</span> {t}</span>
+                        <span><span style={{ fontFamily: FD, fontSize: '1rem', color: S.green }}>0{i + 1}</span> {t}</span>
                       </span>
                     ))}
                   </div>
-                  <button className="gm-hover" onClick={() => navigate('/escenarios')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', minHeight: '50px', background: S.green, border: 'none', borderRadius: '999px', color: '#0a1a00', fontSize: '.92rem', fontWeight: 800, cursor: 'pointer', padding: '0 20px', fontFamily: 'inherit' }}>
+                  <button className="gm-hover" onClick={() => navigate('/escenarios')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', minHeight: '50px', background: S.green, border: 'none', borderRadius: '12px', color: '#10160a', fontFamily: FC, fontSize: '1.05rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', cursor: 'pointer', padding: '0 20px' }}>
                     Reservar cancha <ArrowRight size={18}/>
                   </button>
                   {fotos.length > 1 && (
@@ -1215,31 +1217,27 @@ export default function LandingPage({ modo = 'inicio' }) {
             </div>
           )}
         </div>
+        </div>
       )}
 
-      {/* ── Para organizadores y dueños de canchas: abre el chat con Golmebol ya con el tema elegido ── */}
-      <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '44px 16px 8px' }}>
-        <div style={{ textAlign: 'center', marginBottom: '18px' }}>
-          <div style={{ fontWeight: 900, fontSize: '1.25rem', marginBottom: '6px' }}>¿Quieres estar con Golmebol?</div>
-          <div style={{ fontSize: '.86rem', color: S.text2 }}>Cuéntanos y te respondemos por el chat, sin compromiso.</div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
-          {[
-            { tema: 'organizador', Icono: Trophy, titulo: 'Quiero organizar mi torneo con Golmebol', texto: 'Tabla de posiciones, resultados en vivo, carnets y todo lo que necesitas para tu torneo.', boton: 'Escribirnos' },
-            { tema: 'escenario', Icono: Building2, titulo: 'Tengo una cancha o escenario', texto: 'Dale a tus clientes un sistema de reservas desde el celular, con tu propio calendario.', boton: 'Quiero mi sistema de reservas' },
-          ].map(c => (
-            <div key={c.tema} className="gm-tarjeta-org" style={{ borderRadius: '20px', border: `1px solid ${S.border}`, background: `linear-gradient(160deg, ${S.card}, ${S.bg2})`, padding: '24px 22px 22px', display: 'flex', flexDirection: 'column' }}>
-              <span style={{ width: '46px', height: '46px', borderRadius: '14px', background: 'rgba(111,207,61,.1)', border: '1px solid rgba(111,207,61,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '14px' }}>
-                <c.Icono size={22} color={S.green}/>
-              </span>
-              <div style={{ fontWeight: 900, fontSize: '1.08rem', lineHeight: 1.25, marginBottom: '8px' }}>{c.titulo}</div>
-              <div style={{ fontSize: '.84rem', color: S.text2, marginBottom: '20px', lineHeight: 1.55 }}>{c.texto}</div>
-              <button className="gm-fantasma" onClick={() => window.dispatchEvent(new CustomEvent('gm-abrir-chat-publico', { detail: { tema: c.tema } }))}
-                style={{ marginTop: 'auto', alignSelf: 'flex-start', minHeight: '46px', padding: '0 20px', borderRadius: '999px', fontSize: '.84rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {c.boton} <ArrowRight size={16}/>
+      {/* ── Para organizadores y dueños de canchas: una franja corta; cada botón abre el chat con Golmebol con el tema elegido ── */}
+      <div style={{ maxWidth: '1120px', margin: '0 auto', padding: '56px 16px 0' }}>
+        <div style={{ position: 'relative', overflow: 'hidden', borderRadius: '20px', border: `1px solid ${S.border}`, padding: '26px 22px 22px',
+          background: `radial-gradient(80% 120% at 100% 0%, rgba(200,245,60,.12), transparent 60%), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 12.5%), linear-gradient(160deg, ${S.card}, ${S.bg2})` }}>
+          <TituloSeccion etiqueta="Trabaja con Golmebol" titulo="¿Organizas torneos o tienes cancha?" sub="Tablas, resultados en vivo y carnets para tu torneo, o reservas desde el celular para tu cancha. Te respondemos por el chat."/>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            {[
+              { tema: 'organizador', texto: 'Organizar mi torneo', solido: true },
+              { tema: 'escenario', texto: 'Sistema de reservas', solido: false },
+            ].map(b => (
+              <button key={b.tema} type="button" className="gm-hover" onClick={() => window.dispatchEvent(new CustomEvent('gm-abrir-chat-publico', { detail: { tema: b.tema } }))}
+                style={{ flex: '1 1 200px', minHeight: '50px', padding: '0 18px', borderRadius: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  fontFamily: FC, fontSize: '1.02rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase',
+                  border: b.solido ? 'none' : '1px solid rgba(255,255,255,.22)', background: b.solido ? S.green : 'transparent', color: b.solido ? '#10160a' : '#fff' }}>
+                {b.texto} <ArrowRight size={17}/>
               </button>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
 
@@ -1249,15 +1247,15 @@ export default function LandingPage({ modo = 'inicio' }) {
       </>)}
 
       {/* ── Footer ── */}
-      <div style={{ borderTop: `1px solid ${S.border}`, marginTop: '54px', padding: '28px 16px', textAlign: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px', marginBottom: '6px' }}>
-          <img src="/marca/watermark-logo.png" alt="Golmebol" style={{ height: '20px' }}/>
-          <span style={{ fontWeight: 900, fontSize: '.9rem' }}>GOLMEBOL</span>
+      <div style={{ borderTop: `1px solid ${S.border}`, marginTop: '56px', padding: '30px 16px 34px', textAlign: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '8px' }}>
+          <img src="/marca/watermark-logo.png" alt="Golmebol" style={{ height: '22px' }}/>
+          <span style={{ fontFamily: FD, fontSize: '1.5rem', letterSpacing: '.06em', lineHeight: 1 }}>GOLMEBOL</span>
         </div>
         <div style={{ fontSize: '.68rem', color: S.muted, marginBottom: '14px' }}>© {new Date().getFullYear()} Golmebol · Armenia, Quindío · Todos los derechos reservados</div>
         <div style={{ display: 'flex', gap: '18px', justifyContent: 'center', fontSize: '.75rem' }}>
-          <button onClick={() => navigate('/jugador/login')} style={{ background: 'none', border: 'none', color: S.muted, cursor: 'pointer' }}>Ingresar</button>
-          <button onClick={() => navigate('/login')} style={{ background: 'none', border: 'none', color: S.muted, cursor: 'pointer' }}>Administrador</button>
+          <button onClick={() => navigate('/jugador/login')} style={{ background: 'none', border: 'none', color: S.muted, cursor: 'pointer', fontFamily: FC, fontSize: '.92rem', fontWeight: 700, letterSpacing: '.14em', textTransform: 'uppercase' }}>Ingresar</button>
+          <button onClick={() => navigate('/login')} style={{ background: 'none', border: 'none', color: S.muted, cursor: 'pointer', fontFamily: FC, fontSize: '.92rem', fontWeight: 700, letterSpacing: '.14em', textTransform: 'uppercase' }}>Administrador</button>
         </div>
       </div>
 

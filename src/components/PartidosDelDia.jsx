@@ -11,6 +11,7 @@ import SeguirEquipos from './SeguirEquipos'
 import SeguirTorneos from './SeguirTorneos'
 import { useFavoritosTorneos } from '../lib/favoritosTorneos'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
+import TituloSeccion, { FD, FC } from './TituloSeccion'
 
 // ── "Partidos de hoy" ───────────────────────────────────────────────────────
 // Lista de partidos del día de TODOS los torneos, agrupada por torneo, como
@@ -22,9 +23,10 @@ import { urlMini, alFallarMini } from '../lib/imagenMini'
 // partidosVivo: los partidos en juego que ya calcula la landing (con marcador
 // y reloj en vivo). Aquí solo se leen para pintar el marcador al instante.
 
+// Misma paleta del inicio: azul noche + verde lima
 const S = {
-  card: '#161616', card2: '#1c1c1c', border: '#2a2a2a', green: '#6fcf3d',
-  red: '#e5433d', gold: '#f5a623', text: '#ffffff', muted: '#8a8a8a',
+  card: '#141a22', card2: '#19202a', border: '#232b36', green: '#c8f53c',
+  red: '#e5433d', gold: '#f5a623', text: '#ffffff', muted: '#8b93a1',
 }
 
 const COLS = 'id, tournament_id, status, fase, matchday, played_at, location, cancha_id, home_score, away_score, home_team_id, away_team_id, home:home_team_id(name,logo_url), away:away_team_id(name,logo_url), tournaments!inner(name, logo_url)'
@@ -58,9 +60,9 @@ function EscudoMini({ logo_url, name, size = 24 }) {
 
 const ESTILO = `
 @keyframes gmPdPulso { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
-.gm-pd-fila { box-sizing: border-box; display: grid; grid-template-columns: 30px minmax(0,1fr) 70px minmax(0,1fr) 30px; align-items: center; column-gap: 4px; padding: 9px 8px; min-height: 58px; cursor: pointer; border-top: 1px solid #242424; background: transparent; width: 100%; border-left: none; border-right: none; border-bottom: none; color: inherit; font-family: inherit; text-align: left; }
-.gm-pd-fila:hover { background: #1c1c1c; }
-.gm-pd-lugar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; margin-top: 5px; font-size: .66rem; font-weight: 600; color: #8a8a8a; }
+.gm-pd-fila { box-sizing: border-box; display: grid; grid-template-columns: 30px minmax(0,1fr) 70px minmax(0,1fr) 30px; align-items: center; column-gap: 4px; padding: 9px 8px; min-height: 58px; cursor: pointer; border-top: 1px solid #1f2731; background: transparent; width: 100%; border-left: none; border-right: none; border-bottom: none; color: inherit; font-family: inherit; text-align: left; }
+.gm-pd-fila:hover { background: #19202a; }
+.gm-pd-lugar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; margin-top: 5px; font-size: .66rem; font-weight: 600; color: #8b93a1; }
 .gm-pd-lugar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .gm-pd-eq { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .gm-pd-local { justify-content: flex-end; text-align: right; }
@@ -68,21 +70,23 @@ const ESTILO = `
 .gm-pd-chips::-webkit-scrollbar { display: none }
 .gm-pd-tira { position: relative; display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .gm-pd-tira::-webkit-scrollbar { display: none }
-.gm-pd-dia { flex: 0 0 auto; width: 52px; height: 64px; box-sizing: border-box; touch-action: manipulation; border-radius: 14px; border: 1px solid #2a2a2a; background: #161616; color: #8a8a8a; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; font-family: inherit; padding: 6px 0; -webkit-tap-highlight-color: transparent; }
-.gm-pd-dia .sem { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-.gm-pd-dia .num { font-size: 1.25rem; font-weight: 900; line-height: 1.1; color: #fff; }
+.gm-pd-dia { position: relative; flex: 0 0 auto; width: 50px; height: 62px; box-sizing: border-box; touch-action: manipulation; border-radius: 12px; border: none; background: transparent; color: #8b93a1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; font-family: inherit; padding: 6px 0; -webkit-tap-highlight-color: transparent; transition: background .2s ease }
+.gm-pd-dia:hover { background: rgba(255,255,255,.04) }
+.gm-pd-dia .sem { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; }
+.gm-pd-dia .num { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.7rem; line-height: 1; color: rgba(255,255,255,.75); }
 .gm-pd-dia .sub { font-size: .55rem; font-weight: 900; letter-spacing: .06em; min-height: 11px; }
-.gm-pd-dia.hoy { width: 110px; border: 2px solid #6fcf3d; background: rgba(111,207,61,.1); color: #6fcf3d; }
-.gm-pd-dia.hoy .sub { font-size: .62rem; letter-spacing: .14em; }
-.gm-pd-dia[aria-current="date"] { background: #6fcf3d; border-color: #6fcf3d; color: #0a1a05; }
-.gm-pd-dia[aria-current="date"] .num { color: #0a1a05; }
+.gm-pd-dia.hoy .sub { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; font-size: .7rem; letter-spacing: .2em; }
+.gm-pd-dia::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px; background: #c8f53c; box-shadow: 0 0 10px rgba(200,245,60,.7); transform: scaleX(0); transition: transform .3s cubic-bezier(.2,.8,.2,1) }
+.gm-pd-dia[aria-current="date"] { color: #fff; background: rgba(255,255,255,.05) }
+.gm-pd-dia[aria-current="date"] .num { color: #fff; }
+.gm-pd-dia[aria-current="date"]::after { transform: scaleX(1) }
 .gm-pd-cab { display: flex; align-items: center; gap: 11px; width: 100%; box-sizing: border-box; padding: 13px 14px; background: transparent; border: none; color: #fff; cursor: pointer; text-align: left; font-family: inherit; -webkit-tap-highlight-color: transparent; }
-.gm-pd-cab:hover { background: #1b1b1b; }
+.gm-pd-cab:hover { background: #19202a; }
 .gm-pd-tit { font-weight: 800; font-size: .86rem; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; }
-.gm-pd-sub { font-size: .7rem; color: #8a8a8a; font-weight: 600; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.gm-pd-sub { font-size: .7rem; color: #8b93a1; font-weight: 600; margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .gm-pd-chev { transition: transform .2s ease; flex-shrink: 0; }
-.gm-pd-ver { display: block; width: 100%; box-sizing: border-box; padding: 11px 12px; background: transparent; border: none; border-top: 1px solid #242424; color: #6fcf3d; font-size: .74rem; font-weight: 800; cursor: pointer; font-family: inherit; }
-.gm-pd-ver:hover { background: #1b1b1b; }
+.gm-pd-ver { display: block; width: 100%; box-sizing: border-box; padding: 11px 12px; background: transparent; border: none; border-top: 1px solid #1f2731; color: #c8f53c; font-size: .74rem; font-weight: 800; cursor: pointer; font-family: inherit; }
+.gm-pd-ver:hover { background: #19202a; }
 `
 
 export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, senalVivo = 0, streamPorPartido = null }) {
@@ -298,17 +302,11 @@ export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, se
   const verEstados = ['todos', 'proximos', 'finales'].includes(filtro) && conteo.proximos > 0 && conteo.finales > 0
 
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto', padding: '44px 16px 8px' }}>
+    <div style={{ maxWidth: 1120, margin: '0 auto', padding: '56px 16px 0' }}>
       <style>{ESTILO}</style>
-      <div style={{ marginBottom: 12 }}>
-        <h2 style={{ fontSize: '1.2rem', fontWeight: 900, margin: 0, display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1.2 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: nVivos > 0 ? S.red : S.green, display: 'inline-block', animation: nVivos > 0 ? 'gmPdPulso 1.2s ease-in-out infinite' : 'none', flexShrink: 0 }}/>
-          {tituloDia(offset)}
-        </h2>
-        <div style={{ color: S.muted, fontSize: '.8rem', fontWeight: 600, marginTop: 3 }}>
-          {fechaLarga(offset)}{cargado || lista.length > 0 ? ` · ${conteo.todos} ${conteo.todos === 1 ? 'partido' : 'partidos'}` : ''}
-        </div>
-      </div>
+      <TituloSeccion etiqueta={nVivos > 0 ? `${nVivos} en vivo ahora` : offset === 0 ? 'En juego hoy' : 'Calendario'} punto={nVivos > 0 ? S.red : null}
+        titulo={tituloDia(offset)}
+        sub={`${fechaLarga(offset)}${cargado || lista.length > 0 ? ` · ${conteo.todos} ${conteo.todos === 1 ? 'partido' : 'partidos'}` : ''}`}/>
 
       <div className="gm-pd-tira" ref={tiraRef} role="group" aria-label="Elegir día">
         {DIAS_TIRA.map(o => {
@@ -319,13 +317,13 @@ export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, se
               aria-label={`${o === 0 ? 'Hoy, ' : ''}${fechaLarga(o)}`}>
               <span className="sem">{d.toLocaleDateString('es-CO', { weekday: 'short' }).replace('.', '')}</span>
               <span className="num">{d.getDate()}</span>
-              <span className="sub" style={{ color: sel ? '#0a1a05' : S.green }}>{o === 0 ? 'HOY' : diasConPartidos.has(d.toDateString()) ? '●' : ''}</span>
+              <span className="sub" style={{ color: S.green }}>{o === 0 ? 'HOY' : diasConPartidos.has(d.toDateString()) ? '●' : ''}</span>
             </button>
           )
         })}
       </div>
 
-      <div role="tablist" aria-label="Qué partidos ver" style={{ display: 'flex', gap: 4, background: S.card, border: `1px solid ${S.border}`, borderRadius: 14, padding: 4, marginBottom: verEstados && !plegado ? 8 : 14 }}>
+      <div role="tablist" aria-label="Qué partidos ver" style={{ display: 'flex', gap: 2, borderBottom: '1px solid rgba(255,255,255,.08)', marginBottom: verEstados && !plegado ? 10 : 16 }}>
         {segmentos.map(([k, txt, n]) => {
           const activo = filtro === k || (k === 'todos' && (filtro === 'proximos' || filtro === 'finales'))
           const rojo = k === 'vivo'
@@ -336,9 +334,10 @@ export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, se
           return (
             <button key={k} type="button" role="tab" aria-selected={activo} aria-expanded={activo ? !plegado : undefined}
               onClick={() => { if (filtro === k) setPlegado(p => !p); else { setFiltro(k); setPlegado(false) } }}
-              style={{ flex: '1 1 auto', minWidth: 0, minHeight: 42, borderRadius: 10, border: 'none', background: activo ? (rojo ? 'rgba(229,67,61,.16)' : 'rgba(111,207,61,.16)') : invita ? 'rgba(245,166,35,.1)' : 'transparent', color, fontSize: apretado ? '.76rem' : '.8rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', padding: apretado ? '0 4px' : '0 6px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, WebkitTapHighlightColor: 'transparent' }}>
+              style={{ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 44, border: 'none', background: 'transparent', color: activo ? '#fff' : invita ? S.gold : S.muted, fontFamily: FC, fontSize: apretado ? '.86rem' : '.92rem', fontWeight: 700, letterSpacing: '.12em', textTransform: 'uppercase', cursor: 'pointer', padding: apretado ? '0 4px' : '0 6px', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, WebkitTapHighlightColor: 'transparent' }}>
+              <span aria-hidden="true" style={{ position: 'absolute', left: 8, right: 8, bottom: -1, height: 2, borderRadius: 2, background: rojo ? S.red : S.green, boxShadow: activo ? `0 0 10px ${rojo ? S.red : S.green}aa` : 'none', transform: activo ? 'scaleX(1)' : 'scaleX(0)', transition: 'transform .3s cubic-bezier(.2,.8,.2,1)' }}/>
               {rojo && <span style={{ width: 6, height: 6, borderRadius: '50%', background: S.red, animation: 'gmPdPulso 1.2s ease-in-out infinite' }}/>}
-              {txt}{cuenta != null && <span style={{ opacity: .75, fontWeight: 700 }}>{cuenta}</span>}
+              {txt}{cuenta != null && <span style={{ fontFamily: FD, fontSize: '1.05rem', letterSpacing: 0, color: activo ? color : 'inherit', opacity: activo ? 1 : .7 }}>{cuenta}</span>}
               {activo && <ChevronDown size={apretado ? 13 : 15} style={{ transition: 'transform .2s', transform: plegado ? 'rotate(0deg)' : 'rotate(180deg)', flexShrink: 0 }}/>}
             </button>
           )
@@ -351,7 +350,7 @@ export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, se
             const activo = filtro === k
             return (
               <button key={k} type="button" aria-pressed={activo} onClick={() => setFiltro(activo ? 'todos' : k)}
-                style={{ minHeight: 36, padding: '0 14px', borderRadius: 999, border: `1px solid ${activo ? S.green : S.border}`, background: activo ? 'rgba(111,207,61,.14)' : 'transparent', color: activo ? S.green : S.muted, fontSize: '.74rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                style={{ minHeight: 36, padding: '0 14px', borderRadius: 999, border: `1px solid ${activo ? S.green : S.border}`, background: activo ? 'rgba(200,245,60,.14)' : 'transparent', color: activo ? S.green : S.muted, fontSize: '.74rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                 {txt} <span style={{ opacity: .75 }}>{n}</span>
               </button>
             )
@@ -431,7 +430,7 @@ export default function PartidosDelDia({ partidosVivo = [], onVerDetalleVivo, se
                     onClick={() => (e === 'vivo' && onVerDetalleVivo ? onVerDetalleVivo(m.id) : abrir(m))}
                     onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); e === 'vivo' && onVerDetalleVivo ? onVerDetalleVivo(m.id) : abrir(m) } }}
                     {...propsPrefetchTorneo(m.tournament_id)}
-                    style={{ background: (favL || favV) ? 'rgba(111,207,61,.06)' : undefined }}>
+                    style={{ background: (favL || favV) ? 'rgba(200,245,60,.06)' : undefined }}>
                     <BotonEstrella activo={favL} onClick={() => alternar(m.home_team_id)} nombre={m.home?.name}/>
                     <div className="gm-pd-eq gm-pd-local">
                       <span className="gm-pd-nombre">{m.home?.name}</span>
