@@ -1,0 +1,301 @@
+import { useEffect, useRef, useState } from 'react'
+import { sinMovimiento, vibrar } from '../lib/efectos'
+
+// ── MINIJUEGO DE DOMINADAS (en la portada del inicio) ────────────────────────────────────────────
+// Un balón negro y verde con el logo de Golmebol cae sobre la "cancha" del pie de la portada. Tócalo para patearlo
+// y que no toque el piso: cada toque en el aire es una dominada.
+//  · Cada 5 dominadas SUBES DE NIVEL: el balón cae más rápido, se achica un poco y el pique es menos parejo;
+//    desde el nivel 3 hay viento.
+//  · Desde las 15 dominadas salen OBSTÁCULOS, y cada 15 dominadas cambia el reto:
+//      La barrera → Doble muro → El portero → Vendaval → (y vuelve a empezar, más rápido)
+//  · El número de dominadas sale GRANDE (para el pantallazo), con el nivel y el récord. El récord queda guardado
+//    en el celular. Si el balón toca el piso, se acaba la ronda y sale el resultado.
+// No hace consultas a la base y se pausa cuando la portada no se ve. Con "reducir movimiento" no aparece.
+
+const LIMA = '#c8f53c', ROJO = '#ff3b30', NEGRO = '#07090c'
+const FG = "'Big Shoulders Display', 'Bebas Neue', Impact, 'Arial Narrow', sans-serif"   // letra de los números grandes
+const FC = "'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif"
+const RAYAS = `repeating-linear-gradient(-45deg, ${LIMA} 0 9px, ${NEGRO} 9px 18px)`
+const RAYAS_ROJAS = `repeating-linear-gradient(-45deg, ${ROJO} 0 9px, ${NEGRO} 9px 18px)`
+const CORTE = 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)'
+const ALTO_CANCHA = 132
+const RETOS = ['LA BARRERA', 'DOBLE MURO', 'EL PORTERO', 'VENDAVAL']
+
+const nivelDe = t => Math.floor(t / 5) + 1
+const retoDe = t => (t >= 15 ? Math.floor((t - 15) / 15) : -1)          // -1 = todavía sin obstáculos
+const tamDe = n => Math.max(34, 50 - (n - 1) * 2)                        // el balón se achica con el nivel
+const dosCifras = n => String(n).padStart(2, '0')
+
+const CSS = `
+@keyframes dmEntra { 0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8) skewX(-10deg) } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(-10deg) } 80% { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(-10deg) } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.9) skewX(-10deg) } }
+@keyframes dmLatido { 0%,100% { transform: skewX(-8deg) scale(1) } 50% { transform: skewX(-8deg) scale(1.06) } }
+@keyframes dmTiembla { 0%,100% { transform: translateX(0) } 25% { transform: translateX(-4px) } 75% { transform: translateX(4px) } }
+@keyframes dmGira { to { transform: rotate(360deg) } }
+@keyframes dmParpadeo { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+@keyframes dmFlecha { 0% { transform: translateX(0) } 50% { transform: translateX(8px) } 100% { transform: translateX(0) } }
+`
+
+// ── El balón: negro con costuras verdes y el logo de Golmebol ──
+function DibujoBalon({ size }) {
+  const pent = (cx, cy, r, rot = -90) => Array.from({ length: 5 }, (_, i) => { const a = (rot + i * 72) * Math.PI / 180; return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}` }).join(' ')
+  return (
+    <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true" style={{ display: 'block' }}>
+      <defs>
+        <radialGradient id="dmCuero" cx="34%" cy="28%" r="80%"><stop offset="0" stopColor="#3a4250"/><stop offset=".45" stopColor="#151a21"/><stop offset="1" stopColor="#020304"/></radialGradient>
+        <radialGradient id="dmBrillo" cx="32%" cy="24%" r="30%"><stop offset="0" stopColor="#fff" stopOpacity=".55"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></radialGradient>
+        <clipPath id="dmCirculo"><circle cx="50" cy="50" r="47"/></clipPath>
+      </defs>
+      <circle cx="50" cy="50" r="48" fill="url(#dmCuero)"/>
+      <g clipPath="url(#dmCirculo)" fill="none" stroke={LIMA} strokeWidth="2.4" strokeLinejoin="round" opacity=".95">
+        <polygon points={pent(50, 50, 21)}/>
+        {[0, 72, 144, 216, 288].map(a => { const r = (a - 90) * Math.PI / 180; return <polygon key={a} points={pent(50 + Math.cos(r) * 44, 50 + Math.sin(r) * 44, 17, a + 90)}/> })}
+        {[0, 72, 144, 216, 288].map(a => { const r = (a - 90) * Math.PI / 180; return <line key={'l' + a} x1={50 + Math.cos(r) * 21} y1={50 + Math.sin(r) * 21} x2={50 + Math.cos(r) * 31} y2={50 + Math.sin(r) * 31}/> })}
+      </g>
+      {/* El logo de Golmebol en el centro */}
+      <polygon points={pent(50, 50, 19.5)} fill="#0b0f14"/>
+      <image href="/marca/watermark-logo.png" x="36" y="38.5" width="28" height="23" preserveAspectRatio="xMidYMid meet"/>
+      <circle cx="50" cy="50" r="48" fill="url(#dmBrillo)"/>
+      <circle cx="50" cy="50" r="47.5" fill="none" stroke={LIMA} strokeOpacity=".55" strokeWidth="1.5"/>
+    </svg>
+  )
+}
+
+// La "cancha" al pie de la portada (pasto oscuro con línea de cal)
+function Cancha() {
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: ALTO_CANCHA, pointerEvents: 'none', zIndex: 0,
+      background: 'repeating-linear-gradient(90deg, rgba(200,245,60,.05) 0 60px, rgba(200,245,60,.018) 60px 120px), linear-gradient(180deg, transparent, rgba(30,55,15,.45))' }}>
+      <span style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2, background: 'linear-gradient(90deg, transparent, rgba(255,255,255,.38) 18%, rgba(255,255,255,.38) 82%, transparent)' }}/>
+      <span style={{ position: 'absolute', left: '50%', top: -40, width: 80, height: 80, transform: 'translateX(-50%)', borderRadius: '50%', border: '2px solid rgba(255,255,255,.15)', clipPath: 'inset(50% 0 0 0)' }}/>
+    </div>
+  )
+}
+
+// Obstáculos de cada reto: rectángulos en proporción de la portada { x, y, w, h } (0–1) que se mueven con el tiempo
+function obstaculos(reto, t, vel) {
+  const tipo = ((reto % RETOS.length) + RETOS.length) % RETOS.length
+  const s = (f, fase = 0) => Math.sin(t * f * vel + fase)
+  if (reto < 0) return []
+  if (tipo === 0) return [{ x: .33 + s(.9) * .3, y: .44, w: .34, h: .018 }]
+  if (tipo === 1) return [{ x: .3 + s(.8) * .28, y: .34, w: .3, h: .018 }, { x: .7 + s(.8, Math.PI) * .28, y: .56, w: .3, h: .018 }]
+  if (tipo === 2) return [{ x: .5 + s(1.4) * .38, y: .5 + s(.7, 1) * .08, w: .13, h: .06, portero: true }]
+  return [{ x: .5 + s(.6) * .25, y: .48, w: .2, h: .018 }]   // vendaval: poca barrera, mucho viento
+}
+
+export default function Dominadas({ contenedor }) {
+  const bola = useRef(null)
+  const sombra = useRef(null)
+  const capaObst = useRef(null)
+  const flechaViento = useRef(null)
+  const flechaDir = useRef(null)
+  const [toques, setToques] = useState(0)
+  const [record, setRecord] = useState(() => { try { return Number(window.localStorage.getItem('gm_dominadas_record')) || 0 } catch { return 0 } })
+  const [cartel, setCartel] = useState(null)      // { texto, sub, rojo }
+  const [fin, setFin] = useState(null)            // { toques, nuevo }
+  const [jugo, setJugo] = useState(false)
+  const juego = useRef({ toques: 0, record: 0 })
+  const fisica = useRef(null)
+  const timerCartel = useRef(null)
+
+  useEffect(() => { juego.current.record = record }, [record])
+
+  const nivel = nivelDe(toques)
+  const reto = retoDe(toques)
+  const size = tamDe(nivel)
+
+  const mostrarCartel = c => {
+    clearTimeout(timerCartel.current)
+    setCartel({ ...c, k: Date.now() })
+    timerCartel.current = setTimeout(() => setCartel(null), 1700)
+  }
+
+  // Física del balón y movimiento de los obstáculos
+  useEffect(() => {
+    const caja = contenedor?.current
+    if (!caja || sinMovimiento()) return undefined
+    let raf = 0, visible = true, ultimo = performance.now(), t = 0
+    const s = { x: caja.clientWidth * .74, y: -60, vx: 1.2, vy: 0, giro: 0, enAire: true }
+    fisica.current = s
+    const paso = ahora => {
+      raf = requestAnimationFrame(paso)
+      const dt = Math.min(32, ahora - ultimo) / 16.67; ultimo = ahora
+      if (!visible || document.hidden) return
+      t += dt / 60
+      const W = caja.clientWidth, H = caja.clientHeight
+      const n = nivelDe(juego.current.toques), tam = tamDe(n), rad = tam / 2
+      const rt = retoDe(juego.current.toques)
+      const vel = 1 + Math.max(0, Math.floor(rt / RETOS.length)) * .35
+      const piso = H - tam - 52
+      // Gravedad y viento según el nivel (y el vendaval, mucho más fuerte)
+      s.vy += Math.min(.9, .42 + (n - 1) * .05) * dt
+      const vendaval = rt >= 0 && rt % RETOS.length === 3
+      const viento = (n >= 3 && s.enAire ? Math.sin(t * .7) * .025 * (n - 2) : 0) + (vendaval && s.enAire ? Math.sin(t * 1.3) * .12 : 0)
+      s.vx += viento * dt
+      if (flechaViento.current) {
+        flechaViento.current.style.opacity = Math.abs(viento) > .02 ? '1' : '0'
+        if (flechaDir.current) flechaDir.current.style.transform = `scaleX(${viento >= 0 ? 1 : -1})`
+      }
+      s.x += s.vx * dt; s.y += s.vy * dt
+      s.giro += s.vx * 2.4 * dt
+      if (s.x < 4) { s.x = 4; s.vx = Math.abs(s.vx) * .8 }
+      if (s.x > W - tam - 4) { s.x = W - tam - 4; s.vx = -Math.abs(s.vx) * .8 }
+      if (s.y < -tam * 3) { s.y = -tam * 3; s.vy = Math.abs(s.vy) * .3 }
+      // Obstáculos: se dibujan y el balón rebota en ellos
+      const obs = obstaculos(rt, t, vel)
+      const capa = capaObst.current
+      if (capa) {
+        Array.from(capa.children).forEach((el, i) => {
+          const o = obs[i]
+          if (!o) { el.style.display = 'none'; return }
+          const ow = o.w * W, oh = Math.max(12, o.h * H), ox = o.x * W - ow / 2, oy = o.y * H - oh / 2
+          el.style.display = 'block'
+          el.style.transform = `translate3d(${ox}px, ${oy}px, 0)`
+          el.style.width = `${ow}px`; el.style.height = `${oh}px`
+          // choque círculo–rectángulo
+          const cx = s.x + rad, cy = s.y + rad
+          const px = Math.max(ox, Math.min(cx, ox + ow)), py = Math.max(oy, Math.min(cy, oy + oh))
+          const dx = cx - px, dy = cy - py, d = Math.hypot(dx, dy)
+          if (d < rad && d > 0) {
+            const nx = dx / d, ny = dy / d, empuje = rad - d
+            s.x += nx * empuje; s.y += ny * empuje
+            const vn = s.vx * nx + s.vy * ny
+            if (vn < 0) { s.vx -= 1.8 * vn * nx; s.vy -= 1.8 * vn * ny; vibrar(8) }
+          }
+        })
+      }
+      // Piso
+      if (s.y > piso) {
+        s.y = piso
+        if (s.enAire && s.vy > 3 && juego.current.toques > 0) {
+          const hecho = juego.current.toques
+          juego.current.toques = 0
+          setToques(0)
+          setFin({ toques: hecho, nuevo: hecho >= juego.current.record && hecho > 0 })
+          vibrar([40, 60, 40])
+        }
+        s.vy = Math.abs(s.vy) > 2.2 ? -s.vy * .55 : 0
+        s.vx *= .96
+        s.enAire = s.vy !== 0
+      }
+      if (bola.current) bola.current.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${s.giro}deg)`
+      if (sombra.current) {
+        const alto = Math.max(0, Math.min(1, (piso - s.y) / 260))
+        sombra.current.style.transform = `translate3d(${s.x + tam * .1}px, ${piso + tam - 5}px, 0) scale(${1 - alto * .6})`
+        sombra.current.style.opacity = String(.6 - alto * .45)
+      }
+    }
+    raf = requestAnimationFrame(paso)
+    const io = new IntersectionObserver(e => { visible = e[0].isIntersecting })
+    io.observe(caja)
+    return () => { cancelAnimationFrame(raf); io.disconnect(); clearTimeout(timerCartel.current) }
+  }, [contenedor])
+
+  const patear = e => {
+    e.preventDefault()
+    const s = fisica.current
+    if (!s || !bola.current) return
+    const r = bola.current.getBoundingClientRect()
+    const n = nivelDe(juego.current.toques)
+    const lado = (r.left + r.width / 2 - e.clientX) / (r.width / 2)          // se patea hacia el lado contrario del toque
+    s.vx = lado * 5 + (Math.random() - .5) * (2 + n * .7)
+    s.vy = -(11.5 + Math.min(n, 8) * .35 + Math.random() * 2.5)
+    s.enAire = true
+    vibrar(15)
+    setJugo(true); setFin(null)
+    document.documentElement.dataset.gmJugando = String(Date.now())   // el chat no saca su aviso mientras juegan
+    const nuevos = juego.current.toques + 1
+    juego.current.toques = nuevos
+    setToques(nuevos)
+    if (nuevos > juego.current.record) {
+      setRecord(nuevos)
+      try { window.localStorage.setItem('gm_dominadas_record', String(nuevos)) } catch { /* nada */ }
+    }
+    // Carteles: subir de nivel y nuevos retos
+    if (nuevos >= 15 && (nuevos - 15) % 15 === 0) mostrarCartel({ texto: `RETO ${retoDe(nuevos) + 1}`, sub: RETOS[retoDe(nuevos) % RETOS.length], rojo: true })
+    else if (nuevos % 5 === 0) mostrarCartel({ texto: `NIVEL ${dosCifras(nivelDe(nuevos))}`, sub: nivelDe(nuevos) >= 3 ? 'MÁS RÁPIDO · CON VIENTO' : 'MÁS RÁPIDO' })
+  }
+
+  if (sinMovimiento()) return null
+  const progreso = toques % 5                      // de 0 a 4 hasta el próximo nivel
+  const enReto = reto >= 0
+  return (
+    <>
+      <style>{CSS}</style>
+      <Cancha/>
+
+      {/* Obstáculos (se mueven solos; no tapan los toques de la página) */}
+      <div ref={capaObst} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}>
+        {[0, 1].map(i => (
+          <span key={i} style={{ position: 'absolute', left: 0, top: 0, display: 'none', borderRadius: 3, background: (reto % RETOS.length) === 2 ? RAYAS_ROJAS : RAYAS,
+            boxShadow: `0 0 0 2px ${NEGRO}, 0 0 18px ${(reto % RETOS.length) === 2 ? ROJO : LIMA}88`, opacity: .92 }}/>
+        ))}
+      </div>
+      {/* Flecha de viento */}
+      <span ref={flechaViento} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: 64, zIndex: 4, opacity: 0, transition: 'opacity .3s', pointerEvents: 'none', fontFamily: FC, fontWeight: 800, letterSpacing: '.2em', fontSize: '.8rem', color: LIMA, textShadow: '0 0 10px #000', transform: 'translateX(-50%)' }}>
+        VIENTO <span ref={flechaDir} style={{ display: 'inline-block' }}><span style={{ display: 'inline-block', animation: 'dmFlecha .8s ease-in-out infinite' }}>➜</span></span>
+      </span>
+
+      {/* El balón */}
+      <span ref={sombra} aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: size * .8, height: 9, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(0,0,0,.8), transparent)', pointerEvents: 'none', zIndex: 4 }}/>
+      <button ref={bola} type="button" onPointerDown={patear} aria-label="Patear el balón"
+        style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, padding: 0, border: 'none', background: 'none', cursor: 'pointer', zIndex: 6, touchAction: 'none', willChange: 'transform',
+          filter: `drop-shadow(0 8px 12px rgba(0,0,0,.6)) drop-shadow(0 0 12px ${LIMA}55)`, WebkitTapHighlightColor: 'transparent', transition: 'width .3s, height .3s' }}>
+        <DibujoBalon size={size}/>
+      </button>
+
+      {/* Marcador grande (para el pantallazo) */}
+      <div aria-live="polite" style={{ position: 'absolute', left: 12, right: 82, bottom: 12, zIndex: 5, pointerEvents: 'none', display: 'flex', alignItems: 'flex-end', gap: 12 }}>
+        {!jugo && toques === 0 ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', clipPath: CORTE, background: 'rgba(7,9,12,.82)', borderLeft: `4px solid ${LIMA}` }}>
+            <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, animation: 'dmGira 2.4s linear infinite' }}><DibujoBalon size={28}/></span>
+            <span style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.84rem', color: '#fff', lineHeight: 1.15 }}>
+              TOCA EL BALÓN<br/><span style={{ color: LIMA, animation: 'dmParpadeo 1.2s ease-in-out infinite' }}>Y HAZ DOMINADAS</span>
+            </span>
+          </div>
+        ) : (
+          <>
+            <div style={{ position: 'relative', padding: '4px 14px 6px 10px', clipPath: CORTE, background: 'rgba(7,9,12,.86)', borderLeft: `4px solid ${enReto ? ROJO : LIMA}` }}>
+              <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.22em', fontSize: '.7rem', color: 'rgba(255,255,255,.7)' }}>DOMINADAS</div>
+              <div key={toques} style={{ fontFamily: FG, fontWeight: 900, fontSize: '4.2rem', lineHeight: .82, color: enReto ? '#fff' : LIMA, transform: 'skewX(-8deg)', transformOrigin: 'left bottom',
+                textShadow: `3px 3px 0 ${NEGRO}, 0 0 24px ${enReto ? ROJO : LIMA}88`, animation: toques > 0 ? 'dmLatido .25s ease-out' : 'none' }}>
+                {toques}
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingBottom: 4, minWidth: 0 }}>
+              <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.78rem', color: '#fff', whiteSpace: 'nowrap' }}>
+                NIVEL <span style={{ fontFamily: FG, fontSize: '1.35rem', color: LIMA, letterSpacing: 0 }}>{dosCifras(nivel)}</span>
+              </div>
+              {/* 5 casillas hasta el próximo nivel */}
+              <div style={{ display: 'flex', gap: 3 }}>
+                {[0, 1, 2, 3, 4].map(i => <span key={i} style={{ width: 13, height: 6, transform: 'skewX(-20deg)', background: i < progreso ? LIMA : 'rgba(255,255,255,.18)', boxShadow: i < progreso ? `0 0 8px ${LIMA}` : 'none' }}/>)}
+              </div>
+              <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.72rem', color: 'rgba(255,255,255,.6)', whiteSpace: 'nowrap' }}>
+                RÉCORD <span style={{ fontFamily: FG, fontSize: '1.15rem', color: '#fff', letterSpacing: 0 }}>{record}</span>
+              </div>
+              {enReto && <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.14em', fontSize: '.68rem', color: ROJO, whiteSpace: 'nowrap', animation: 'dmParpadeo 1s ease-in-out infinite' }}>RETO: {RETOS[reto % RETOS.length]}</div>}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Cartel de NIVEL / RETO */}
+      {cartel && (
+        <div key={cartel.k} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '42%', zIndex: 7, pointerEvents: 'none', textAlign: 'center', animation: 'dmEntra 1.7s cubic-bezier(.2,.8,.2,1) both' }}>
+          <div style={{ height: 8, background: cartel.rojo ? RAYAS_ROJAS : RAYAS, marginBottom: 6 }}/>
+          <div style={{ fontFamily: FG, fontWeight: 900, fontSize: 'clamp(3.2rem, 16vw, 5.5rem)', lineHeight: .85, color: cartel.rojo ? ROJO : LIMA, whiteSpace: 'nowrap', textShadow: `4px 4px 0 ${NEGRO}, 0 0 30px ${cartel.rojo ? ROJO : LIMA}aa` }}>{cartel.texto}</div>
+          <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.24em', fontSize: '.95rem', color: '#fff', marginTop: 6, textShadow: `2px 2px 0 ${NEGRO}`, whiteSpace: 'nowrap' }}>{cartel.sub}</div>
+          <div style={{ height: 8, background: cartel.rojo ? RAYAS_ROJAS : RAYAS, marginTop: 8 }}/>
+        </div>
+      )}
+
+      {/* Fin de la ronda */}
+      {fin && !cartel && (
+        <div key={'fin' + fin.toques} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '40%', zIndex: 7, pointerEvents: 'none', textAlign: 'center', animation: 'dmEntra 2.6s cubic-bezier(.2,.8,.2,1) both' }}>
+          <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.3em', fontSize: '.95rem', color: ROJO, textShadow: `2px 2px 0 ${NEGRO}`, animation: 'dmTiembla .3s linear 2' }}>¡SE CAYÓ!</div>
+          <div style={{ fontFamily: FG, fontWeight: 900, fontSize: 'clamp(3.6rem, 18vw, 6rem)', lineHeight: .85, color: '#fff', whiteSpace: 'nowrap', textShadow: `4px 4px 0 ${NEGRO}, 0 0 30px ${LIMA}88` }}>{fin.toques}<span style={{ fontSize: '.4em', color: LIMA, marginLeft: 8 }}>DOMINADAS</span></div>
+          {fin.nuevo && <div style={{ display: 'inline-block', marginTop: 8, padding: '4px 12px', background: LIMA, color: NEGRO, fontFamily: FC, fontWeight: 900, letterSpacing: '.22em', fontSize: '.9rem', transform: 'skewX(-10deg)' }}>¡NUEVO RÉCORD!</div>}
+        </div>
+      )}
+    </>
+  )
+}

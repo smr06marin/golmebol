@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 export const LIMA = '#c8f53c'
 export const FD = "'Bebas Neue', Impact, 'Arial Narrow', sans-serif"              // títulos y números grandes
 export const FC = "'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif"      // etiquetas en mayúsculas
+export const FG = "'Big Shoulders Display', 'Bebas Neue', Impact, sans-serif"     // los DESTACADOS: títulos grandes (estilo letrero de estadio)
 
 const CSS = `
 @keyframes tsBarra { 0% { transform: translateX(-110%) skewX(-18deg) } 100% { transform: translateX(260%) skewX(-18deg) } }
@@ -36,7 +37,7 @@ export default function TituloSeccion({ etiqueta, titulo, sub, derecha, centrado
           </div>
         )}
         <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', overflow: 'hidden', marginTop: 4, verticalAlign: 'top' }}>
-          <h2 className="ts-anima" style={{ margin: 0, fontFamily: FD, fontWeight: 400, fontSize: 'clamp(2rem, 8vw, 2.6rem)', lineHeight: .95, letterSpacing: '.02em', color: '#fff', textTransform: 'uppercase',
+          <h2 className="ts-anima" style={{ margin: 0, fontFamily: FG, fontWeight: 900, fontSize: 'clamp(2.1rem, 8.6vw, 2.8rem)', lineHeight: .92, letterSpacing: '.01em', color: '#fff', textTransform: 'uppercase',
             clipPath: visto ? 'inset(0 0 0 0)' : 'inset(0 100% 0 0)', transition: `clip-path .7s ${curva} .12s` }}>{titulo}</h2>
           {visto && <span aria-hidden="true" className="ts-anima" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: '34%', background: `linear-gradient(90deg, transparent, ${LIMA}, transparent)`, opacity: .85, mixBlendMode: 'screen', pointerEvents: 'none', animation: `tsBarra .9s ${curva} .1s both` }}/>}
         </div>

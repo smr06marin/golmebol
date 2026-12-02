@@ -16,6 +16,7 @@ import { vibrar } from '../lib/efectos'
 
 const LIMA = '#c8f53c', LIMA2 = '#8fd13a', ORO = '#f2cf6b'
 const FD = "'Bebas Neue', Impact, 'Arial Narrow', sans-serif"
+const FG = "'Big Shoulders Display', 'Bebas Neue', Impact, sans-serif"   // destacados
 const corto = n => { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0]}.` : p[0] || '' }
 const nombreCorto = n => { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1]}` : p[0] || '' }
 const iniciales = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase()
@@ -78,7 +79,7 @@ function Columna({ j, i, elegido, hayElegido, ancho, alto, onClick }) {
       <span style={{ position: 'absolute', left: 0, right: 0, top: alto - 30, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <span style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
           <span style={{ fontFamily: FD, fontSize: '.95rem', color: j.puesto === 1 ? ORO : 'rgba(255,255,255,.45)', letterSpacing: '.04em' }}>{dosCifras(j.puesto)}</span>
-          <span style={{ fontFamily: FD, fontSize: ancho > 95 ? '2rem' : '1.7rem', lineHeight: 1, color: elegido ? LIMA : '#fff' }}>{j.media}</span>
+          <span style={{ fontFamily: FG, fontWeight: 900, fontSize: ancho > 95 ? '2.1rem' : '1.8rem', lineHeight: 1, color: elegido ? LIMA : '#fff' }}>{j.media}</span>
         </span>
         <span style={{ maxWidth: ancho - 8, marginTop: 4, fontSize: ancho > 95 ? '.72rem' : '.64rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: elegido ? LIMA : 'rgba(255,255,255,.78)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {esEquipo ? j.nombre : corto(j.nombre)}
@@ -113,7 +114,7 @@ function Detalle({ j, quienes, onCerrar, onVer }) {
       </button>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 14, paddingRight: 40 }}>
         <div style={{ flexShrink: 0, textAlign: 'center' }}>
-          <div style={{ fontFamily: FD, fontSize: '3.6rem', lineHeight: .82, color: LIMA }}>{j.media}</div>
+          <div style={{ fontFamily: FG, fontWeight: 900, fontSize: '3.8rem', lineHeight: .82, color: LIMA }}>{j.media}</div>
           <div style={{ fontSize: '.6rem', fontWeight: 800, letterSpacing: '.22em', color: 'rgba(255,255,255,.55)', marginTop: 4 }}>MEDIA</div>
         </div>
         {esEquipo && <Escudo url={j.escudo} nombre={j.nombre} size={52}/>}
@@ -224,7 +225,7 @@ export default function PortadaTop10({ datos, jugadores }) {
         background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,.07), rgba(255,255,255,.02) 55%, transparent 70%)', border: '1px solid rgba(255,255,255,.05)', pointerEvents: 'none' }}/>
 
       <div style={{ position: 'relative', fontSize: '.66rem', fontWeight: 700, letterSpacing: '.32em', color: 'rgba(255,255,255,.82)' }}>LOS MEJORES DE GOLMEBOL</div>
-      <div aria-hidden="true" style={{ position: 'relative', fontFamily: FD, fontSize: grande ? '8.5rem' : 'clamp(4.6rem, 25vw, 6.6rem)', lineHeight: .82, letterSpacing: '.03em', color: LIMA, marginTop: 6, textShadow: `0 0 40px ${LIMA}33`, userSelect: 'none' }}>
+      <div aria-hidden="true" style={{ position: 'relative', fontFamily: FG, fontWeight: 900, fontSize: grande ? '8.5rem' : 'clamp(4.8rem, 26vw, 6.8rem)', lineHeight: .82, letterSpacing: '.01em', color: LIMA, marginTop: 6, transform: 'skewX(-6deg)', textShadow: `4px 4px 0 #05070a, 0 0 40px ${LIMA}44`, userSelect: 'none' }}>
         TOP 10
       </div>
       <h2 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Top 10 de {cat.titulo.toLowerCase()} con la mejor media de Golmebol</h2>

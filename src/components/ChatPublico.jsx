@@ -289,7 +289,8 @@ function ChatInterno() {
   useEffect(() => {
     if (!esInicio || !globo || globoListo) return undefined
     let iv = null
-    const listo = () => { if (!document.querySelector('[role="dialog"][aria-modal="true"]')) setGloboListo(true) }
+    const jugando = () => Date.now() - Number(document.documentElement.dataset.gmJugando || 0) < 10000   // haciendo dominadas en el inicio
+    const listo = () => { if (!document.querySelector('[role="dialog"][aria-modal="true"]') && !jugando()) setGloboListo(true) }
     const alBajar = () => { if (window.scrollY > 500) listo() }
     const t = setTimeout(() => { listo(); iv = setInterval(listo, 2000) }, 20000)
     window.addEventListener('scroll', alBajar, { passive: true })

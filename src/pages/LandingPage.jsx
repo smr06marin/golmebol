@@ -19,8 +19,9 @@ import { precargarPaginaTorneo, prefetchTorneoPublico, propsPrefetchTorneo } fro
 import PartidosDelDia from '../components/PartidosDelDia'
 import FelicitacionCampeon from '../components/FelicitacionCampeon'
 import PortadaTop10 from '../components/PortadaTop10'
-import TituloSeccion, { FD, FC } from '../components/TituloSeccion'
-import { FondoEstadio, Balon, Cancha, Revelar } from '../components/InicioEfectos'
+import TituloSeccion, { FD, FC, FG } from '../components/TituloSeccion'
+import Dominadas from '../components/DominadasJuego'
+import { FondoEstadio, Revelar } from '../components/InicioEfectos'
 import { vibrar } from '../lib/efectos'
 import BotonTransmision from '../components/BotonTransmision'
 import { urlMini, alFallarMini, urlImagenReducida } from '../lib/imagenMini'
@@ -916,7 +917,7 @@ export default function LandingPage({ modo = 'inicio' }) {
           <div className="gm-hdr-marca" onClick={() => { if (soloTorneos) navigate('/') }} style={{ display: 'flex', alignItems: 'center', gap: '9px', cursor: soloTorneos ? 'pointer' : undefined }}>
             <img className="gm-hdr-logo" src="/icon-192.png" alt="Golmebol" style={{ height: '34px', width: '34px', borderRadius: '9px', flexShrink: 0, boxShadow: '0 0 0 1px rgba(255,255,255,.14)' }}/>
             <div style={{ minWidth: 0 }}>
-              <div className="gm-hdr-nom" style={{ fontFamily: FD, fontWeight: 400, fontSize: '1.55rem', letterSpacing: '.04em', color: '#fff', lineHeight: .95 }}>GOLMEBOL</div>
+              <div className="gm-hdr-nom" style={{ fontFamily: FG, fontWeight: 900, fontSize: '1.5rem', letterSpacing: '.02em', color: '#fff', lineHeight: .95 }}>GOLMEBOL</div>
               <div className="gm-hdr-sub" style={{ fontFamily: FC, fontSize: '.7rem', fontWeight: 700, letterSpacing: '.2em', color: 'rgba(255,255,255,.5)' }}>TORNEOS DE FÚTBOL</div>
             </div>
           </div>
@@ -936,7 +937,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       <FelicitacionCampeon/>
 
       {/* ── Hero: oscuro con acento verde ── */}
-      <div ref={heroRef} className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 124px' : '80px 16px 124px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
+      <div ref={heroRef} className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 152px' : '80px 16px 152px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
         background: portadaInicio?.top10 ? `radial-gradient(60% 40% at 50% 26%, rgba(200,245,60,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12.5%), linear-gradient(180deg, #10151c 0%, #0b0e12 70%, ${S.bg} 100%)` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
@@ -954,7 +955,7 @@ export default function LandingPage({ modo = 'inicio' }) {
         {/* Luces de estadio que barren el fondo y chispas (se mueven con el dedo) */}
         <FondoEstadio/>
         {/* Balón que se puede patear: minijuego de dominadas */}
-        {!soloTorneos && <><Cancha/><Balon contenedor={heroRef}/></>}
+        {!soloTorneos && <Dominadas contenedor={heroRef}/>}
         {/* Síguenos: las redes de Golmebol, arriba de la portada */}
         <nav className="gm-redes" aria-label="Redes sociales de Golmebol">
           <span className="gm-redes-tit">SÍGUENOS</span>
@@ -1194,7 +1195,7 @@ export default function LandingPage({ modo = 'inicio' }) {
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontFamily: FC, color: S.green, fontSize: '.78rem', fontWeight: 700, letterSpacing: '.2em', textTransform: 'uppercase', marginBottom: '6px' }}>
                     <Building2 size={14}/> Escenario
                   </div>
-                  <div style={{ fontFamily: FD, fontSize: '2rem', lineHeight: .95, letterSpacing: '.02em', textTransform: 'uppercase', marginBottom: '12px' }}>{actual?.name || 'Canchas de Golmebol'}</div>
+                  <div style={{ fontFamily: FG, fontWeight: 900, fontSize: '2.1rem', lineHeight: .92, letterSpacing: '.01em', textTransform: 'uppercase', marginBottom: '12px' }}>{actual?.name || 'Canchas de Golmebol'}</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', marginBottom: '16px', fontSize: '.74rem', fontWeight: 700, color: S.text2 }}>
                     {['Elige la cancha', 'Día y hora', 'Reserva'].map((t, i) => (
                       <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
@@ -1264,7 +1265,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       <div style={{ borderTop: `1px solid ${S.border}`, marginTop: '56px', padding: '30px 16px 34px', textAlign: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '8px' }}>
           <img src="/marca/watermark-logo.png" alt="Golmebol" style={{ height: '22px' }}/>
-          <span style={{ fontFamily: FD, fontSize: '1.5rem', letterSpacing: '.06em', lineHeight: 1 }}>GOLMEBOL</span>
+          <span style={{ fontFamily: FG, fontWeight: 900, fontSize: '1.5rem', letterSpacing: '.03em', lineHeight: 1 }}>GOLMEBOL</span>
         </div>
         <div style={{ fontSize: '.68rem', color: S.muted, marginBottom: '14px' }}>© {new Date().getFullYear()} Golmebol · Armenia, Quindío · Todos los derechos reservados</div>
         <div style={{ display: 'flex', gap: '18px', justifyContent: 'center', fontSize: '.75rem' }}>
