@@ -377,6 +377,7 @@ export default function LandingPage({ modo = 'inicio' }) {
   const [tick, setTick] = useState(0)
   const [siteConfig, setSiteConfig] = useState(null)
   const [patrocinadores, setPatrocinadores] = useState(() => leerCacheRapido('landing_patrocinadores') || [])
+  const [igJuego, setIgJuego] = useState(() => leerCacheRapido('landing_juego_ig') || null)   // cuenta de Instagram que desbloquea el balón
   const [portadaInicio, setPortadaInicio] = useState(() => leerCacheRapido('landing_portada') || null) // { url } — imagen de fondo del inicio (se sube en /admin/patrocinadores)
   const fondoPc = useFondoReducido(portadaInicio?.pc || portadaInicio?.url, 1920, 1080)
   const fondoMovil = useFondoReducido(portadaInicio?.movil || portadaInicio?.url, 900, 1600)
@@ -724,6 +725,10 @@ export default function LandingPage({ modo = 'inicio' }) {
     const p = top10 ? { top10 } : pc ? { url: pc, pc, movil } : null
     setPortadaInicio(p)
     guardarCacheRapido('landing_portada', p)
+    // Juego del balón: cuenta de Instagram que hay que seguir para desbloquearlo (la pone el administrador principal)
+    const ig = (crudo.juego?.instagram || '').trim() || null
+    setIgJuego(ig)
+    guardarCacheRapido('landing_juego_ig', ig)
   }
 
   async function fetchPatrocinadores() {
@@ -955,7 +960,7 @@ export default function LandingPage({ modo = 'inicio' }) {
         {/* Luces de estadio que barren el fondo y chispas (se mueven con el dedo) */}
         <FondoEstadio/>
         {/* Balón que se puede patear: minijuego de dominadas */}
-        {!soloTorneos && <Dominadas contenedor={heroRef}/>}
+        {!soloTorneos && <Dominadas contenedor={heroRef} instagram={igJuego}/>}
         {/* Síguenos: las redes de Golmebol, arriba de la portada */}
         <nav className="gm-redes" aria-label="Redes sociales de Golmebol">
           <span className="gm-redes-tit">SÍGUENOS</span>

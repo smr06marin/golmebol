@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import PortadaInicioAdmin from '../../components/PortadaInicioAdmin'
+import JuegoDominadasAdmin from '../../components/JuegoDominadasAdmin'
 import { supabase } from '../../lib/supabase'
 import { errorAmigable, avisoMigracion } from '../../lib/mensajesError'
 import { Megaphone, Upload, X, Plus, Trash2 } from 'lucide-react'
@@ -115,6 +116,7 @@ export default function AdminPatrocinadoresPage() {
       )}
 
       <PortadaInicioAdmin/>
+      <JuegoDominadasAdmin/>
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '24px', gap: '12px', flexWrap: 'wrap' }}>
         <div>

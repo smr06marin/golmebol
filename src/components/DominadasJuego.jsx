@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Lock } from 'lucide-react'
+import { FaInstagram } from 'react-icons/fa'
 import { sinMovimiento, vibrar } from '../lib/efectos'
 
 // ── MINIJUEGO DE DOMINADAS (en la portada del inicio) ────────────────────────────────────────────
@@ -11,6 +13,11 @@ import { sinMovimiento, vibrar } from '../lib/efectos'
 //  · El número de dominadas sale GRANDE (para el pantallazo), con el nivel y el récord. El récord queda guardado
 //    en el celular. Si el balón toca el piso, se acaba la ronda y sale el resultado.
 // No hace consultas a la base y se pausa cuando la portada no se ve. Con "reducir movimiento" no aparece.
+//
+// BALÓN BLOQUEADO CON INSTAGRAM: si el administrador principal pone una cuenta de Instagram (en /admin/patrocinadores,
+// se guarda en site_config.portada_inicio.juego.instagram), el balón sale con candado y un botón "SIGUE A @cuenta".
+// El botón abre Instagram; cuando la persona vuelve a la página después de al menos 5 segundos, el balón queda
+// desbloqueado en ese celular. Instagram no deja comprobar si de verdad lo siguió. Si se cambia la cuenta, se vuelve a pedir.
 
 const LIMA = '#c8f53c', ROJO = '#ff3b30', NEGRO = '#07090c'
 const FG = "'Big Shoulders Display', 'Bebas Neue', Impact, 'Arial Narrow', sans-serif"   // letra de los números grandes
@@ -27,6 +34,22 @@ const tamDe = n => Math.max(44, 58 - (n - 1) * 2)                        // el b
 const MARGEN_TOQUE = 5                                                  // zona extra alrededor del balón que también cuenta como toque
 const LIBRE_DERECHA = 80                                                 // abajo a la derecha está el botón del chat: el balón no se queda debajo
 const dosCifras = n => String(n).padStart(2, '0')
+const SEG_EN_INSTAGRAM = 5000                                            // tiempo mínimo fuera (en Instagram) para desbloquear
+const CLAVE_IG = 'gm_dominadas_ig'                                       // en este celular: la cuenta que ya siguió
+const CLAVE_SALIDA = 'gm_dominadas_ig_salida'                            // { u, t }: cuándo se fue a Instagram
+
+// Cuenta ya desbloqueada en este celular. Si la página se recargó al volver de Instagram, se revisa aquí mismo.
+function leerDesbloqueo() {
+  try {
+    const salida = JSON.parse(window.sessionStorage.getItem(CLAVE_SALIDA) || 'null')
+    if (salida?.u && Date.now() - salida.t >= SEG_EN_INSTAGRAM) {
+      window.localStorage.setItem(CLAVE_IG, salida.u)
+      window.sessionStorage.removeItem(CLAVE_SALIDA)
+      return salida.u
+    }
+    return window.localStorage.getItem(CLAVE_IG) || ''
+  } catch { return '' }
+}
 
 const CSS = `
 @keyframes dmEntra { 0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8) skewX(-10deg) } 18% { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(-10deg) } 80% { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(-10deg) } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.9) skewX(-10deg) } }
@@ -88,7 +111,7 @@ function obstaculos(reto, t, vel) {
   return [{ x: .5 + s(.6) * .25, y: .48, w: .2, h: .018 }]   // vendaval: poca barrera, mucho viento
 }
 
-export default function Dominadas({ contenedor }) {
+export default function Dominadas({ contenedor, instagram = null }) {
   const bola = useRef(null)
   const sombra = useRef(null)
   const capaObst = useRef(null)
@@ -104,6 +127,46 @@ export default function Dominadas({ contenedor }) {
   const timerCartel = useRef(null)
 
   useEffect(() => { juego.current.record = record }, [record])
+
+  // ── Bloqueo con Instagram ──
+  const cuentaIg = (instagram || '').trim().replace(/^@/, '').toLowerCase()
+  const [desbloqueadoPara, setDesbloqueadoPara] = useState(leerDesbloqueo)
+  const [sacudir, setSacudir] = useState(0)        // el botón tiembla si tocan el balón bloqueado
+  const [volvioRapido, setVolvioRapido] = useState(false)
+  const bloqueado = !!cuentaIg && desbloqueadoPara !== cuentaIg
+  const bloqueadoRef = useRef(bloqueado)              // la física lo lee: bloqueado, el balón descansa ENCIMA del botón de Instagram
+  useEffect(() => { bloqueadoRef.current = bloqueado }, [bloqueado])
+
+  const irAInstagram = () => {
+    try { window.sessionStorage.setItem(CLAVE_SALIDA, JSON.stringify({ u: cuentaIg, t: Date.now() })) } catch { /* nada */ }
+    setVolvioRapido(false)
+  }
+
+  // Al volver a la página (desde Instagram) se revisa cuánto tiempo estuvo afuera
+  useEffect(() => {
+    if (!cuentaIg) return undefined
+    const revisar = () => {
+      if (document.visibilityState !== 'visible') return
+      let salida
+      try { salida = JSON.parse(window.sessionStorage.getItem(CLAVE_SALIDA) || 'null') } catch { return }
+      if (!salida?.u) return
+      if (Date.now() - salida.t >= SEG_EN_INSTAGRAM) {
+        try { window.localStorage.setItem(CLAVE_IG, salida.u); window.sessionStorage.removeItem(CLAVE_SALIDA) } catch { /* nada */ }
+        setDesbloqueadoPara(salida.u)
+        setVolvioRapido(false)
+        clearTimeout(timerCartel.current)
+        setCartel({ texto: '¡LISTO!', sub: 'BALÓN DESBLOQUEADO · A JUGAR', k: Date.now() })
+        timerCartel.current = setTimeout(() => setCartel(null), 2200)
+        vibrar([30, 50, 30])
+      } else {
+        setVolvioRapido(true)
+      }
+    }
+    document.addEventListener('visibilitychange', revisar)
+    window.addEventListener('focus', revisar)
+    window.addEventListener('pageshow', revisar)
+    return () => { document.removeEventListener('visibilitychange', revisar); window.removeEventListener('focus', revisar); window.removeEventListener('pageshow', revisar) }
+  }, [cuentaIg])
 
   const nivel = nivelDe(toques)
   const reto = retoDe(toques)
@@ -131,7 +194,7 @@ export default function Dominadas({ contenedor }) {
       const n = nivelDe(juego.current.toques), tam = tamDe(n), rad = tam / 2
       const rt = retoDe(juego.current.toques)
       const vel = 1 + Math.max(0, Math.floor(rt / RETOS.length)) * .35
-      const piso = H - tam - 52
+      const piso = H - tam - (bloqueadoRef.current ? 98 : 52)
       // Gravedad y viento según el nivel (y el vendaval, mucho más fuerte)
       s.vy += Math.min(.9, .42 + (n - 1) * .05) * dt
       const vendaval = rt >= 0 && rt % RETOS.length === 3
@@ -200,6 +263,7 @@ export default function Dominadas({ contenedor }) {
   const patear = e => {
     e.preventDefault()
     if (e.pointerType === 'mouse' && e.button !== 0) return                    // solo el clic normal
+    if (bloqueado) { setSacudir(k => k + 1); vibrar([20, 40, 20]); return }   // primero hay que seguir la cuenta
     const s = fisica.current
     if (!s || !bola.current) return
     const r = bola.current.getBoundingClientRect()
@@ -251,11 +315,37 @@ export default function Dominadas({ contenedor }) {
           touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent', willChange: 'transform',
           filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.7)) drop-shadow(0 0 10px rgba(255,255,255,.35))', transition: 'width .3s, height .3s' }}>
         <DibujoBalon size={size}/>
+        {bloqueado && (
+          <span aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '50%', width: 26, height: 26, marginLeft: -13, marginTop: -13, borderRadius: '50%', background: NEGRO, border: `2px solid ${LIMA}`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,.6)' }}>
+            <Lock size={13} color={LIMA} strokeWidth={3}/>
+          </span>
+        )}
       </button>
 
       {/* Marcador grande (para el pantallazo) */}
       <div aria-live="polite" style={{ position: 'absolute', left: 12, right: 82, bottom: 12, zIndex: 5, pointerEvents: 'none', display: 'flex', alignItems: 'flex-end', gap: 12 }}>
-        {!jugo && toques === 0 ? (
+        {bloqueado ? (
+          <a key={sacudir} href={`https://www.instagram.com/${cuentaIg}/`} target="_blank" rel="noopener noreferrer" onClick={irAInstagram}
+            style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 11, maxWidth: '100%', minWidth: 0, padding: '9px 14px 9px 10px', clipPath: CORTE, textDecoration: 'none',
+              background: 'rgba(7,9,12,.92)', borderLeft: `4px solid ${LIMA}`, WebkitTapHighlightColor: 'transparent', animation: sacudir ? 'dmTiembla .3s linear 2' : 'none' }}>
+            <span aria-hidden="true" style={{ flexShrink: 0, width: 40, height: 40, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285AEB 90%)' }}>
+              <FaInstagram size={24} color="#fff"/>
+            </span>
+            <span style={{ minWidth: 0, display: 'block' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontFamily: FC, fontWeight: 800, letterSpacing: '.18em', fontSize: '.68rem', color: 'rgba(255,255,255,.7)' }}>
+                <Lock size={11} strokeWidth={3}/> BALÓN BLOQUEADO
+              </span>
+              <span style={{ display: 'block', fontFamily: FG, fontWeight: 900, fontSize: '1.4rem', lineHeight: 1, color: '#fff', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 3 }}>
+                @{cuentaIg}
+              </span>
+              <span style={{ display: 'block', fontFamily: FC, fontWeight: 800, letterSpacing: '.14em', fontSize: '.78rem', color: LIMA, marginTop: 3, whiteSpace: 'nowrap', animation: 'dmParpadeo 1.2s ease-in-out infinite' }}>
+                {volvioRapido ? 'SÍGUELO Y VUELVE' : 'SÍGUELO PARA JUGAR ›'}
+              </span>
+            </span>
+          </a>
+        ) : !jugo && toques === 0 ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', clipPath: CORTE, background: 'rgba(7,9,12,.82)', borderLeft: `4px solid ${LIMA}` }}>
             <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, animation: 'dmGira 2.4s linear infinite' }}><DibujoBalon size={28}/></span>
             <span style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.84rem', color: '#fff', lineHeight: 1.15 }}>

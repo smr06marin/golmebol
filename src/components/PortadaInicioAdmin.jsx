@@ -185,7 +185,7 @@ export default function PortadaInicioAdmin() {
   async function guardar(valor) {
     const { data } = await supabase.from('site_config').select('portada_inicio').eq('id', true).maybeSingle()
     const nuevo = { ...(data?.portada_inicio || {}), ...valor }
-    const hay = nuevo.url || nuevo.url_movil || nuevo.modo === 'top10'
+    const hay = nuevo.url || nuevo.url_movil || nuevo.modo === 'top10' || nuevo.juego?.instagram   // el juego del balón también vive aquí
     const { error } = await supabase.from('site_config').upsert({ id: true, portada_inicio: hay ? nuevo : null, updated_at: new Date().toISOString() }, { onConflict: 'id' })
     return error
   }
