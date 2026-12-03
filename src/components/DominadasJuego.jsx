@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Lock } from 'lucide-react'
 import { FaInstagram } from 'react-icons/fa'
 import { sinMovimiento, vibrar } from '../lib/efectos'
+import { supabase } from '../lib/supabase'
 
 // ── MINIJUEGO DE DOMINADAS (en la portada del inicio) ────────────────────────────────────────────
 // Un balón negro y verde con el logo de Golmebol cae sobre la "cancha" del pie de la portada. Tócalo para patearlo
@@ -12,7 +13,15 @@ import { sinMovimiento, vibrar } from '../lib/efectos'
 //      La barrera → Doble muro → El portero → Vendaval → (y vuelve a empezar, más rápido)
 //  · El número de dominadas sale GRANDE (para el pantallazo), con el nivel y el récord. El récord queda guardado
 //    en el celular. Si el balón toca el piso, se acaba la ronda y sale el resultado.
-// No hace consultas a la base y se pausa cuando la portada no se ve. Con "reducir movimiento" no aparece.
+// Se pausa cuando la portada no se ve. Con "reducir movimiento" no aparece.
+//
+// SOLO EN CELULAR: en computador no se juega (sale "Juega desde tu celular" con el récord de Golmebol).
+// Una dominada cuenta solo cuando el balón VIENE BAJANDO (como en la vida real): tocarlo mientras sube no suma.
+//
+// RÉCORD DE GOLMEBOL (el de todos, migracion_records_dominadas.sql): se lee el más alto y se muestra a todos.
+// Al empezar cada ronda se abre una "ronda" en el servidor (iniciar_ronda_dominadas) y se anota el tiempo de cada
+// toque; si al caerse el balón se superó el récord de Golmebol, se pide el nombre y el servidor revisa la ronda
+// (tiempos, reloj, una sola vez) antes de guardarlo (registrar_record_dominadas). Así no se pueden inventar récords.
 //
 // BALÓN BLOQUEADO CON INSTAGRAM: si el administrador principal pone una cuenta de Instagram (en /admin/patrocinadores,
 // se guarda en site_config.portada_inicio.juego.instagram), el balón sale con candado y un botón "SIGUE A @cuenta".
@@ -37,6 +46,33 @@ const dosCifras = n => String(n).padStart(2, '0')
 const SEG_EN_INSTAGRAM = 5000                                            // tiempo mínimo fuera (en Instagram) para desbloquear
 const CLAVE_IG = 'gm_dominadas_ig'                                       // en este celular: la cuenta que ya siguió
 const CLAVE_SALIDA = 'gm_dominadas_ig_salida'                            // { u, t }: cuándo se fue a Instagram
+const ESPERA_ENTRE_TOQUES = 260                                          // ms: el servidor exige al menos 250 entre toque y toque
+const SUBIENDO = -1.5                                                    // si el balón sube más rápido que esto, tocarlo no cuenta
+const MIN_PARA_RECORD = 5                                                // si todavía no hay récord de Golmebol, desde cuántas se guarda
+
+// ¿Celular? (pantalla táctil y navegador de celular; la base de datos revisa lo mismo antes de guardar un récord)
+function esCelular() {
+  if (typeof window === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  const tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 1
+  return tactil && /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+}
+// Identificador de este celular para el servidor (no es personal: solo para limitar rondas por minuto)
+function sesionDominadas() {
+  try {
+    let s = window.localStorage.getItem('gm_dominadas_sesion')
+    if (!s) { s = Math.random().toString(36).slice(2) + Date.now().toString(36); window.localStorage.setItem('gm_dominadas_sesion', s) }
+    return s
+  } catch { return 'sin-memoria-' + Math.random().toString(36).slice(2) }
+}
+async function leerRecordGolmebol() {
+  try {
+    const { data, error } = await supabase.from('dominadas_records').select('nombre, toques')
+      .order('toques', { ascending: false }).order('creado_at', { ascending: true }).limit(1).maybeSingle()
+    if (error) return undefined           // la tabla todavía no existe: no se muestra
+    return data || null
+  } catch { return undefined }
+}
 
 // Cuenta ya desbloqueada en este celular. Si la página se recargó al volver de Instagram, se revisa aquí mismo.
 function leerDesbloqueo() {
@@ -122,7 +158,21 @@ export default function Dominadas({ contenedor, instagram = null }) {
   const [cartel, setCartel] = useState(null)      // { texto, sub, rojo }
   const [fin, setFin] = useState(null)            // { toques, nuevo }
   const [jugo, setJugo] = useState(false)
-  const juego = useRef({ toques: 0, record: 0, recordInicio: 0, ultimoToque: 0 })
+  const juego = useRef({ toques: 0, record: 0, recordInicio: 0, ultimoToque: 0, base: 0, tiempos: [], ronda: null })
+  const celular = useState(esCelular)[0]
+  // Récord de Golmebol: undefined = no disponible, null = nadie todavía, { nombre, toques }
+  const [recordGlobal, setRecordGlobal] = useState(undefined)
+  const globalRef = useRef(undefined)
+  useEffect(() => { globalRef.current = recordGlobal }, [recordGlobal])
+  const [pedirNombre, setPedirNombre] = useState(null)   // { toques, tiempos, ronda } cuando se superó el récord de Golmebol
+  const [nombre, setNombre] = useState(() => { try { return window.localStorage.getItem('gm_dominadas_nombre') || '' } catch { return '' } })
+  const [guardandoRecord, setGuardandoRecord] = useState(false)
+  const [errorRecord, setErrorRecord] = useState('')
+  useEffect(() => {
+    let vivo = true
+    const t = setTimeout(() => { leerRecordGolmebol().then(g => { if (vivo) setRecordGlobal(g) }) }, 2500)   // después de que cargue la portada
+    return () => { vivo = false; clearTimeout(t) }
+  }, [])
   const fisica = useRef(null)
   const timerCartel = useRef(null)
 
@@ -184,7 +234,7 @@ export default function Dominadas({ contenedor, instagram = null }) {
   // Física del balón y movimiento de los obstáculos
   useEffect(() => {
     const caja = contenedor?.current
-    if (!caja || sinMovimiento()) return undefined
+    if (!caja || sinMovimiento() || !esCelular()) return undefined
     let raf = 0, visible = true, ultimo = performance.now(), t = 0
     const s = { x: caja.clientWidth * .45, y: -60, vx: 1.2, vy: 0, giro: 0, enAire: true }
     fisica.current = s
@@ -245,7 +295,11 @@ export default function Dominadas({ contenedor, instagram = null }) {
           juego.current.toques = 0
           setToques(0)
           // k: para que el letrero salga siempre (aunque dos rondas terminen con el mismo número)
-          setFin({ toques: hecho, nuevo: hecho > juego.current.recordInicio, k: Date.now() })
+          const g = globalRef.current
+          const superaGolmebol = g !== undefined && (g ? hecho > g.toques : hecho >= MIN_PARA_RECORD)
+          setFin({ toques: hecho, nuevo: hecho > juego.current.recordInicio, golmebol: superaGolmebol, k: Date.now() })
+          if (superaGolmebol) setPedirNombre({ toques: hecho, tiempos: juego.current.tiempos.slice(0, hecho), ronda: juego.current.ronda })
+          juego.current.tiempos = []; juego.current.ronda = null
           vibrar([40, 60, 40])
         }
         s.vy = Math.abs(s.vy) > 2.2 ? -Math.abs(s.vy) * .55 : 0
@@ -271,11 +325,22 @@ export default function Dominadas({ contenedor, instagram = null }) {
     if (bloqueado) { setSacudir(k => k + 1); vibrar([20, 40, 20]); return }   // primero hay que seguir la cuenta
     const s = fisica.current
     if (!s || !bola.current) return
+    if (pedirNombre) return                                                     // primero el nombre del récord
+    // Como en la vida real: el balón se toca cuando VIENE BAJANDO (si todavía sube, no cuenta)
+    if (s.enAire && s.vy < SUBIENDO) return
     // Dos toques casi al mismo tiempo (dos dedos o un rebote del dedo) cuentan como uno solo
     const ahora = performance.now()
-    if (ahora - juego.current.ultimoToque < 200) return
+    if (ahora - juego.current.ultimoToque < ESPERA_ENTRE_TOQUES) return
     juego.current.ultimoToque = ahora
-    if (juego.current.toques === 0) juego.current.recordInicio = juego.current.record   // empieza una ronda
+    if (juego.current.toques === 0) {                                          // empieza una ronda
+      juego.current.recordInicio = juego.current.record
+      juego.current.base = ahora
+      juego.current.tiempos = []
+      // La ronda se abre en el servidor (para poder validar un récord de Golmebol). Si no hay señal, igual se juega.
+      juego.current.ronda = Promise.resolve(supabase.rpc('iniciar_ronda_dominadas', { p_sesion: sesionDominadas() }))
+        .then(({ data, error }) => (error ? null : data || null)).catch(() => null)
+    }
+    juego.current.tiempos.push(Math.round(ahora - juego.current.base))
     const r = bola.current.getBoundingClientRect()
     const n = nivelDe(juego.current.toques)
     const xToque = Number.isFinite(e.clientX) ? e.clientX : r.left + r.width / 2      // con teclado: al centro
@@ -298,7 +363,55 @@ export default function Dominadas({ contenedor, instagram = null }) {
     else if (nuevos % 5 === 0) mostrarCartel({ texto: `NIVEL ${dosCifras(nivelDe(nuevos))}`, sub: nivelDe(nuevos) >= 3 ? 'MÁS RÁPIDO · CON VIENTO' : 'MÁS RÁPIDO' })
   }
 
+  async function guardarRecordGolmebol() {
+    const pn = pedirNombre
+    const limpio = nombre.trim().replace(/\s+/g, ' ')
+    if (!pn || guardandoRecord) return
+    if (limpio.length < 2) { setErrorRecord('Escribe tu nombre (mínimo 2 letras)'); return }
+    setGuardandoRecord(true); setErrorRecord('')
+    try { window.localStorage.setItem('gm_dominadas_nombre', limpio) } catch { /* nada */ }
+    const ronda = pn.ronda ? await pn.ronda : null
+    if (!ronda) { setGuardandoRecord(false); setErrorRecord('No se pudo validar la ronda (revisa tu internet). Juega otra vez para guardarlo.'); return }
+    const { data, error } = await supabase.rpc('registrar_record_dominadas', { p_ronda: ronda, p_nombre: limpio, p_toques: pn.toques, p_tiempos: pn.tiempos })
+    setGuardandoRecord(false)
+    if (error || !data?.ok) {
+      if (data?.record) setRecordGlobal(g => ({ nombre: g?.nombre || '', toques: data.record }))
+      setErrorRecord(data?.error || 'No se pudo guardar. Revisa tu internet e intenta otra vez.')
+      if (data?.error && /supera|cuadra|ronda/i.test(data.error)) setTimeout(() => setPedirNombre(null), 2500)
+      leerRecordGolmebol().then(g => { if (g !== undefined) setRecordGlobal(g) })
+      return
+    }
+    setRecordGlobal({ nombre: data.nombre, toques: data.record })
+    setPedirNombre(null)
+    mostrarCartel({ texto: `${data.record}`, sub: `RÉCORD DE GOLMEBOL · ${data.nombre.toUpperCase()}` })
+    vibrar([30, 50, 30, 50, 60])
+  }
+
   if (sinMovimiento()) return null
+  const textoGlobal = recordGlobal ? `${recordGlobal.toques} · ${recordGlobal.nombre.toUpperCase()}` : null
+
+  // En computador no se juega: se invita a jugar desde el celular y se muestra el récord de Golmebol
+  if (!celular) {
+    return (
+      <>
+        <style>{CSS}</style>
+        <Cancha/>
+        <div style={{ position: 'absolute', left: 12, bottom: 12, zIndex: 5, display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px 10px 12px', clipPath: CORTE, background: 'rgba(7,9,12,.86)', borderLeft: `4px solid ${LIMA}`, maxWidth: 'calc(100% - 100px)' }}>
+          <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, animation: 'dmGira 2.4s linear infinite' }}><DibujoBalon size={34}/></span>
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.9rem', color: '#fff' }}>
+              JUEGA DOMINADAS <span style={{ color: LIMA }}>DESDE TU CELULAR</span>
+            </span>
+            {textoGlobal && (
+              <span style={{ display: 'block', fontFamily: FC, fontWeight: 800, letterSpacing: '.14em', fontSize: '.78rem', color: 'rgba(255,255,255,.7)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                RÉCORD GOLMEBOL <span style={{ fontFamily: FG, fontSize: '1.15rem', color: LIMA, letterSpacing: 0 }}>{textoGlobal}</span>
+              </span>
+            )}
+          </span>
+        </div>
+      </>
+    )
+  }
   const progreso = toques % 5                      // de 0 a 4 hasta el próximo nivel
   const enReto = reto >= 0
   return (
@@ -361,6 +474,7 @@ export default function Dominadas({ contenedor, instagram = null }) {
             <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, animation: 'dmGira 2.4s linear infinite' }}><DibujoBalon size={28}/></span>
             <span style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.84rem', color: '#fff', lineHeight: 1.15 }}>
               TOCA EL BALÓN<br/><span style={{ color: LIMA, animation: 'dmParpadeo 1.2s ease-in-out infinite' }}>Y HAZ DOMINADAS</span>
+              {textoGlobal && <><br/><span style={{ fontSize: '.72rem', color: 'rgba(255,255,255,.7)', letterSpacing: '.12em' }}>RÉCORD GOLMEBOL <span style={{ fontFamily: FG, fontSize: '1rem', color: LIMA, letterSpacing: 0 }}>{textoGlobal}</span></span></>}
             </span>
           </div>
         ) : (
@@ -381,8 +495,13 @@ export default function Dominadas({ contenedor, instagram = null }) {
                 {[0, 1, 2, 3, 4].map(i => <span key={i} style={{ width: 13, height: 6, transform: 'skewX(-20deg)', background: i < progreso ? LIMA : 'rgba(255,255,255,.18)', boxShadow: i < progreso ? `0 0 8px ${LIMA}` : 'none' }}/>)}
               </div>
               <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.16em', fontSize: '.72rem', color: 'rgba(255,255,255,.6)', whiteSpace: 'nowrap' }}>
-                RÉCORD <span style={{ fontFamily: FG, fontSize: '1.15rem', color: '#fff', letterSpacing: 0 }}>{record}</span>
+                TU RÉCORD <span style={{ fontFamily: FG, fontSize: '1.15rem', color: '#fff', letterSpacing: 0 }}>{record}</span>
               </div>
+              {textoGlobal && (
+                <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.12em', fontSize: '.66rem', color: 'rgba(255,255,255,.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 }}>
+                  GOLMEBOL <span style={{ fontFamily: FG, fontSize: '1rem', color: LIMA, letterSpacing: 0 }}>{textoGlobal}</span>
+                </div>
+              )}
               {enReto && <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.14em', fontSize: '.68rem', color: ROJO, whiteSpace: 'nowrap', animation: 'dmParpadeo 1s ease-in-out infinite' }}>RETO: {RETOS[reto % RETOS.length]}</div>}
             </div>
           </>
@@ -404,7 +523,34 @@ export default function Dominadas({ contenedor, instagram = null }) {
         <div key={'fin' + fin.k} aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '40%', zIndex: 7, pointerEvents: 'none', textAlign: 'center', animation: 'dmEntra 2.6s cubic-bezier(.2,.8,.2,1) both' }}>
           <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.3em', fontSize: '.95rem', color: ROJO, textShadow: `2px 2px 0 ${NEGRO}`, animation: 'dmTiembla .3s linear 2' }}>¡SE CAYÓ!</div>
           <div style={{ fontFamily: FG, fontWeight: 900, fontSize: 'clamp(3.6rem, 18vw, 6rem)', lineHeight: .85, color: '#fff', whiteSpace: 'nowrap', textShadow: `4px 4px 0 ${NEGRO}, 0 0 30px ${LIMA}88` }}>{fin.toques}<span style={{ fontSize: '.4em', color: LIMA, marginLeft: 8 }}>DOMINADAS</span></div>
-          {fin.nuevo && <div style={{ display: 'inline-block', marginTop: 8, padding: '4px 12px', background: LIMA, color: NEGRO, fontFamily: FC, fontWeight: 900, letterSpacing: '.22em', fontSize: '.9rem', transform: 'skewX(-10deg)' }}>¡NUEVO RÉCORD!</div>}
+          {(fin.golmebol || fin.nuevo) && <div style={{ display: 'inline-block', marginTop: 8, padding: '4px 12px', background: fin.golmebol ? '#f2cf6b' : LIMA, color: NEGRO, fontFamily: FC, fontWeight: 900, letterSpacing: '.22em', fontSize: '.9rem', transform: 'skewX(-10deg)' }}>{fin.golmebol ? '¡RÉCORD DE GOLMEBOL!' : '¡NUEVO RÉCORD!'}</div>}
+        </div>
+      )}
+
+      {/* Superó el récord de Golmebol: se pide el nombre para guardarlo (el servidor revisa la ronda) */}
+      {pedirNombre && (
+        <div role="dialog" aria-modal="true" aria-labelledby="dm-record-titulo"
+          style={{ position: 'fixed', inset: 0, zIndex: 9500, background: 'rgba(5,7,10,.88)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 400, background: '#10151c', border: `2px solid #f2cf6b`, borderRadius: 18, padding: '22px 18px 18px', textAlign: 'center', boxShadow: '0 20px 60px rgba(0,0,0,.6)' }}>
+            <div style={{ fontFamily: FC, fontWeight: 800, letterSpacing: '.24em', fontSize: '.85rem', color: '#f2cf6b' }}>¡NUEVO RÉCORD DE GOLMEBOL!</div>
+            <div id="dm-record-titulo" style={{ fontFamily: FG, fontWeight: 900, fontSize: '4.6rem', lineHeight: .9, color: '#fff', marginTop: 6 }}>
+              {pedirNombre.toques}<span style={{ fontSize: '.32em', color: LIMA, marginLeft: 8 }}>DOMINADAS</span>
+            </div>
+            {recordGlobal && <div style={{ fontSize: '.9rem', color: 'rgba(255,255,255,.65)', marginTop: 6 }}>Superaste a {recordGlobal.nombre} ({recordGlobal.toques})</div>}
+            <label htmlFor="dm-nombre" style={{ display: 'block', fontSize: '1.05rem', fontWeight: 800, color: '#fff', margin: '16px 0 8px' }}>Escribe tu nombre para que todos lo vean</label>
+            <input id="dm-nombre" value={nombre} onChange={e => setNombre(e.target.value.slice(0, 24))} maxLength={24} autoComplete="name" autoFocus disabled={guardandoRecord}
+              onKeyDown={e => { if (e.key === 'Enter') guardarRecordGolmebol() }} placeholder="Tu nombre"
+              style={{ width: '100%', boxSizing: 'border-box', padding: '14px 16px', borderRadius: 12, border: `2px solid ${LIMA}`, background: '#0b0e12', color: '#fff', fontSize: '1.2rem', fontWeight: 700, outline: 'none', textAlign: 'center' }}/>
+            {errorRecord && <div style={{ marginTop: 10, fontSize: '.9rem', fontWeight: 700, color: '#ff8a80' }}>{errorRecord}</div>}
+            <button type="button" onClick={guardarRecordGolmebol} disabled={guardandoRecord}
+              style={{ width: '100%', marginTop: 14, padding: '16px', borderRadius: 12, border: 'none', background: guardandoRecord ? '#3a4250' : LIMA, color: NEGRO, fontFamily: FC, fontWeight: 900, letterSpacing: '.14em', fontSize: '1.15rem', cursor: 'pointer' }}>
+              {guardandoRecord ? 'GUARDANDO…' : 'GUARDAR MI RÉCORD'}
+            </button>
+            <button type="button" onClick={() => { setPedirNombre(null); setErrorRecord('') }} disabled={guardandoRecord}
+              style={{ width: '100%', marginTop: 8, padding: '12px', borderRadius: 12, border: '1px solid rgba(255,255,255,.2)', background: 'none', color: 'rgba(255,255,255,.7)', fontSize: '.95rem', fontWeight: 700, cursor: 'pointer' }}>
+              No guardar
+            </button>
+          </div>
         </div>
       )}
     </>
