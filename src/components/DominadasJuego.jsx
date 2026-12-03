@@ -40,7 +40,7 @@ const RETOS = ['LA BARRERA', 'DOBLE MURO', 'EL PORTERO', 'VENDAVAL']
 const nivelDe = t => Math.floor(t / 5) + 1
 const retoDe = t => (t >= 15 ? Math.floor((t - 15) / 15) : -1)          // -1 = todavía sin obstáculos
 const tamDe = n => Math.max(44, 58 - (n - 1) * 2)                        // el balón se achica con el nivel
-const MARGEN_TOQUE = 7                                                  // zona extra alrededor del balón que también cuenta como toque
+const MARGEN_TOQUE = 9                                                  // zona extra alrededor del balón que también cuenta como toque
 const LIBRE_DERECHA = 80                                                 // abajo a la derecha está el botón del chat: el balón no se queda debajo
 const dosCifras = n => String(n).padStart(2, '0')
 const SEG_EN_INSTAGRAM = 5000                                            // tiempo mínimo fuera (en Instagram) para desbloquear
