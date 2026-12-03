@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba de video para Prism</title>
+<!--
+  PRUEBA: ¿qué deja pasar Prism (celular) a la transmisión?
+  Se pone esta página como "web" encima de la cámara en Prism, se transmite y se mira el resultado en YouTube.
+  Cada recuadro prueba una forma distinta de mostrar video:
+    1 · VIDEO NORMAL        <video> (así salen hoy los videos de publicidad)
+    2 · VIDEO PINTADO       el mismo video copiado cuadro por cuadro a un <canvas> (el arreglo posible para la publicidad)
+    3 · ANIMACIÓN           un dibujo que se mueve en un <canvas> (control: si este no se mueve, Prism congela todo lo dibujado)
+    4 · YOUTUBE             el reproductor de YouTube (así sale hoy la repetición). Busca solo el en vivo del canal
+                            @GOLMEBOL (o usa ?yt=ID_DEL_VIDEO, o ?canal=@otrocanal)
+  El reloj de arriba cambia cada segundo: si se mueve en la transmisión, Prism sí actualiza la página.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #fff; }
+  .todo { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 1.2vh; padding: 2vh 2vw; box-sizing: border-box; }
+  .titulo { align-self: center; background: rgba(0,0,0,.78); padding: .6vh 1.6vw; border-radius: 10px; font-weight: 900; font-size: 3.2vh; letter-spacing: .04em; }
+  .titulo b { color: #c8f53c; font-variant-numeric: tabular-nums; }
+  .grilla { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1.2vh 1.2vw; min-height: 0; }
+  .caja { position: relative; background: rgba(0,0,0,.55); border: 3px solid #c8f53c; border-radius: 12px; overflow: hidden; min-height: 0; }
+  .caja video, .caja canvas, .caja iframe { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border: 0; }
+  .rotulo { position: absolute; left: 0; top: 0; z-index: 2; background: #c8f53c; color: #0b0e12; font-weight: 900; font-size: 2.6vh; padding: .4vh 1vw; border-bottom-right-radius: 10px; }
+  .nota { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2vh 2vw; font-size: 2.4vh; font-weight: 700; color: rgba(255,255,255,.85); }
+  #fuente { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="todo">
+  <div class="titulo">PRUEBA DE VIDEO · <b id="reloj">00:00:00</b></div>
+  <div class="grilla">
+    <div class="caja"><span class="rotulo">1 · VIDEO NORMAL</span>
+      <video id="v1" src="/prueba/prueba.mp4" autoplay muted loop playsinline></video>
+    </div>
+    <div class="caja"><span class="rotulo">2 · VIDEO PINTADO</span>
+      <canvas id="c2" width="640" height="360"></canvas>
+    </div>
+    <div class="caja"><span class="rotulo">3 · ANIMACIÓN</span>
+      <canvas id="c3" width="640" height="360"></canvas>
+    </div>
+    <div class="caja" id="caja4"><span class="rotulo">4 · YOUTUBE</span>
+      <div class="nota" id="nota4">Buscando el en vivo del canal…</div>
+    </div>
+  </div>
+</div>
+<!-- Video "fuente" para el recuadro 2: casi invisible, se copia cuadro por cuadro al canvas -->
+<video id="fuente" src="/prueba/prueba.mp4" autoplay muted loop playsinline></video>
+<script>
+  // Reloj: cambia cada segundo
+  const reloj = document.getElementById('reloj')
+  setInterval(() => { reloj.textContent = new Date().toLocaleTimeString('es-CO', { hour12: false }) }, 250)
+
+  // Algunos navegadores no arrancan solos los videos: se insiste
+  for (const v of [document.getElementById('v1'), document.getElementById('fuente')]) {
+    const jugar = () => { const p = v.play(); if (p && p.catch) p.catch(() => {}) }
+    v.addEventListener('canplay', jugar); jugar(); setInterval(() => { if (v.paused) jugar() }, 2000)
+  }
+
+  // 2 · el video copiado cuadro por cuadro a un canvas
+  const fuente = document.getElementById('fuente')
+  const c2 = document.getElementById('c2').getContext('2d')
+  // 3 · animación dibujada en un canvas (una pelota que rebota y un contador)
+  const c3 = document.getElementById('c3').getContext('2d')
+  let x = 60, y = 80, vx = 6, vy = 4, cuadros = 0
+  function pintar () {
+    requestAnimationFrame(pintar)
+    if (fuente.readyState >= 2) { try { c2.drawImage(fuente, 0, 0, 640, 360) } catch (e) { /* nada */ } }
+    cuadros++
+    x += vx; y += vy
+    if (x < 40 || x > 600) vx = -vx
+    if (y < 40 || y > 320) vy = -vy
+    c3.fillStyle = '#10151c'; c3.fillRect(0, 0, 640, 360)
+    c3.fillStyle = '#c8f53c'; c3.beginPath(); c3.arc(x, y, 34, 0, Math.PI * 2); c3.fill()
+    c3.fillStyle = '#fff'; c3.font = 'bold 44px system-ui, sans-serif'; c3.textAlign = 'center'; c3.fillText(String(cuadros), 320, 200)
+  }
+  requestAnimationFrame(pintar)
+
+  // 4 · YouTube: el video que diga ?yt=ID, o si no, el que esté EN VIVO ahora en el canal (por defecto @GOLMEBOL)
+  const qs = new URLSearchParams(location.search)
+  const nota4 = document.getElementById('nota4')
+  function ponerYouTube (id) {
+    if (nota4) nota4.remove()
+    const f = document.createElement('iframe')
+    f.allow = 'autoplay; encrypted-media; picture-in-picture'
+    f.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&modestbranding=1'
+    document.getElementById('caja4').appendChild(f)
+  }
+  const idFijo = qs.get('yt')
+  if (idFijo && /^[\w-]{11}$/.test(idFijo)) ponerYouTube(idFijo)
+  else {
+    const canal = (qs.get('canal') || '@GOLMEBOL').replace(/^@?/, '@')
+    async function buscar () {
+      try {
+        const r = await fetch('/api/yt-en-vivo?u=' + encodeURIComponent('https://www.youtube.com/' + canal))
+        const j = await r.json()
+        if (j && j.live && j.videoId) { ponerYouTube(j.videoId); return }
+        nota4.textContent = 'El canal ' + canal + ' todavía no está en vivo. Se vuelve a buscar cada 15 s…'
+      } catch (e) { nota4.textContent = 'No se pudo buscar el en vivo (se reintenta cada 15 s)…' }
+      setTimeout(buscar, 15000)
+    }
+    buscar()
+  }
+</script>
+</body>
+</html>
