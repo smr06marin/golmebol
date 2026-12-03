@@ -15,6 +15,7 @@ import { overlayTapaMarcador, propsAvisoGol } from '../components/enVivoUI'
 import JugadoresEnVivoOverlay from '../components/JugadoresEnVivoOverlay'
 import PatrocinadorEnVivoOverlay from '../components/PatrocinadorEnVivoOverlay'
 import RepeticionTransmisionOverlay from '../components/RepeticionTransmisionOverlay'
+import { esCanalYoutube, useCanalesEnVivo } from '../lib/enVivoCanal'
 import { detectarPlataforma, parseYouTubeId } from '../components/LiveEmbed'
 import { disparoDeControl, disparoEsExclusivo, patrocinadorDeDisparo, patrocinadoresDeControl } from '../lib/patrocinadorDisparo'
 import PatrocinadoresTorneoOverlay from '../components/PatrocinadoresTorneoOverlay'
@@ -220,6 +221,14 @@ export default function OverlayEnVivoPage() {
   const control = (siteConfig?.en_vivo_control || {})[streamId] || null
   // Repetición dentro de la transmisión: se prende con la casilla de la transmisión en /admin/config-sitio, o con ?repeticion=1 (y se apaga con ?repeticion=0)
   const repeticionActiva = repeticionParam === '1' || (repeticionParam !== '0' && !!stream?.repeticion_transmision)
+  // Si el link de la transmisión es el del CANAL de YouTube (no el de un video), la repetición necesita el video que
+  // está en vivo AHORA en ese canal: se averigua igual que en el panel de control (cada 45 s). Así el organizador deja
+  // el link del canal fijo y no tiene que pegar el link del en vivo en cada transmisión.
+  const esCanal = esCanalYoutube(stream?.url)
+  const streamsCanal = useMemo(() => (repeticionActiva && stream && esCanal ? [stream] : []), [repeticionActiva, stream, esCanal])
+  const canalesEnVivo = useCanalesEnVivo(streamsCanal)
+  const estadoCanal = esCanal && stream ? canalesEnVivo[stream.id] || null : null
+  const urlRepeticion = esCanal ? estadoCanal?.url || null : stream?.url || null
 
   // Gráficos AUTOMÁTICOS (para transmitir sin nadie operando el panel):
   //  · al abrir el árbitro la planilla (antes de iniciar el reloj): la
@@ -450,6 +459,7 @@ export default function OverlayEnVivoPage() {
     if (!repeticionTs || repeticionVistaRef.current === repeticionTs) return
     repeticionVistaRef.current = repeticionTs
     if (!streamEsYouTube) { anotar('clic recibido pero la transmisión no es de YouTube'); return }
+    if (!urlRepeticion) { anotar('clic recibido, pero todavía no se encuentra el en vivo de tu canal (se revisa cada 45 s; inténtalo en un momento)'); return }
     anotar('clic recibido → iniciando repetición')
     const imagenes = Array.isArray(siteConfig.en_vivo_repeticion_imagenes) ? siteConfig.en_vivo_repeticion_imagenes : []
     const imagenUrl = imagenes.length ? imagenes[repeticionContadorRef.current % imagenes.length].url : null
@@ -494,8 +504,8 @@ export default function OverlayEnVivoPage() {
               {overlayActivo === 'final' && partidoFinal && <ResumenGolesOverlay partido={partidoFinal} goles={partidoFinal.goles} modo="final"/>}
             </>
           )}
-          {repeticionActiva && repeticionDisparo && stream?.url && (
-            <RepeticionTransmisionOverlay key={repeticionDisparo.key} url={stream.url} disparo={repeticionDisparo} atras={segundosAtras} espera={segundosEspera} velocidad={velocidadRepeticion} onEstado={m => setLogRepeticion(l => [...l.slice(-5), m])} onTerminar={() => setRepeticionDisparo(null)}/>
+          {repeticionActiva && repeticionDisparo && urlRepeticion && (
+            <RepeticionTransmisionOverlay key={repeticionDisparo.key} url={urlRepeticion} disparo={repeticionDisparo} atras={segundosAtras} espera={segundosEspera} velocidad={velocidadRepeticion} onEstado={m => setLogRepeticion(l => [...l.slice(-5), m])} onTerminar={() => setRepeticionDisparo(null)}/>
           )}
           {modoDebug && (() => {
             void tick
@@ -505,7 +515,9 @@ export default function OverlayEnVivoPage() {
               `repetición activa: ${repeticionActiva ? 'SÍ' : 'NO (marca la casilla y guarda, o usa ?repeticion=1)'}`,
               `config: ${siteConfig ? 'cargada' : 'NO CARGÓ (sin internet o sin permiso)'} · id del link: ${String(streamId).slice(0, 8)}… · transmisiones: ${(Array.isArray(siteConfig?.en_vivo_streams) ? siteConfig.en_vivo_streams : []).map(x => String(x.id).slice(0, 8)).join(', ') || 'ninguna'}`,
               `transmisión: ${stream ? 'encontrada' : 'NO ENCONTRADA (revisa el id del link)'} · es YouTube: ${streamEsYouTube ? 'sí' : 'NO (revisa el link del directo)'}`,
-              `link del directo: ${stream?.url ? (parseYouTubeId(stream.url) ? `id de video ${parseYouTubeId(stream.url)}` : `NO SE PUEDE SACAR EL ID de: ${stream.url}`) : 'vacío'}`,
+              esCanal
+                ? `link del canal → ${!estadoCanal ? 'buscando el en vivo…' : estadoCanal.estado === 'vivo' ? `en vivo: id ${parseYouTubeId(estadoCanal.url)}` : estadoCanal.estado === 'no-vivo' ? 'el canal NO está en vivo ahora' : `no se pudo revisar (${estadoCanal.motivo || estadoCanal.estado})`}`
+                : `link del directo: ${stream?.url ? (parseYouTubeId(stream.url) ? `id de video ${parseYouTubeId(stream.url)}` : `NO SE PUEDE SACAR EL ID de: ${stream.url}`) : 'vacío'}`,
               `último clic en Repetición: ${hace === null ? 'ninguno' : `hace ${hace}s`}`,
               ...logRepeticion,
             ]
