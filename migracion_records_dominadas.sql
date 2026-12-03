@@ -136,3 +136,48 @@ grant execute on function public.registrar_record_dominadas(uuid, text, integer,
 
 -- Verificación: debe devolver 0 filas al principio
 select nombre, toques, creado_at from public.dominadas_records order by toques desc limit 5;
+
+-- ── RÉCORDS QUE YA ESTABAN GUARDADOS EN CADA CELULAR (de antes del récord de Golmebol) ──────────────
+-- Antes, cada celular guardaba solo su propio récord. Cuando alguien vuelve a jugar y el récord de su celular es
+-- más alto que el de Golmebol, se le ofrece subirlo con su nombre. Como esos récords se hicieron antes de la
+-- validación por rondas, quedan marcados como verificado = false y con reglas más estrictas:
+--   · solo desde celular, una sola vez por celular, máximo 300 dominadas y tiene que superar el récord actual.
+-- Si alguno se ve falso, se borra en Supabase → Table Editor → dominadas_records (columna verificado = false).
+alter table public.dominadas_records add column if not exists verificado boolean not null default true;
+
+create or replace function public.registrar_record_anterior_dominadas(p_nombre text, p_toques integer, p_sesion text)
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_nombre text := regexp_replace(trim(coalesce(p_nombre, '')), '\s+', ' ', 'g');
+  v_actual integer;
+begin
+  if not es_celular_dominadas() then
+    return json_build_object('ok', false, 'error', 'El récord solo se guarda desde el celular');
+  end if;
+  if char_length(v_nombre) < 2 or char_length(v_nombre) > 24 then
+    return json_build_object('ok', false, 'error', 'El nombre debe tener entre 2 y 24 letras');
+  end if;
+  if p_toques is null or p_toques < 1 or p_toques > 300 then
+    return json_build_object('ok', false, 'error', 'Número de dominadas no válido');
+  end if;
+  if p_sesion is null or char_length(p_sesion) < 8 then
+    return json_build_object('ok', false, 'error', 'No se pudo identificar el celular');
+  end if;
+  if exists (select 1 from dominadas_records where sesion = left(p_sesion, 64) and not verificado) then
+    return json_build_object('ok', false, 'error', 'Ya subiste el récord de este celular');
+  end if;
+  select max(toques) into v_actual from dominadas_records;
+  if v_actual is not null and p_toques <= v_actual then
+    return json_build_object('ok', false, 'error', 'Ese número ya no supera el récord', 'record', v_actual);
+  end if;
+  insert into dominadas_records (nombre, toques, sesion, verificado) values (v_nombre, p_toques, left(p_sesion, 64), false);
+  return json_build_object('ok', true, 'record', p_toques, 'nombre', v_nombre);
+end;
+$$;
+
+revoke all on function public.registrar_record_anterior_dominadas(text, integer, text) from public;
+grant execute on function public.registrar_record_anterior_dominadas(text, integer, text) to anon, authenticated;
