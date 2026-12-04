@@ -1063,7 +1063,11 @@ export default function TorneoPublicoPage({ tournamentId } = {}) {
     const hayPartidoMejorPerdedor = bracket.some(esPartidoMejorPerdedor)
     const ganadoresUltima = ultimaFase ? (porFase[ultimaFase] || []).filter(ll => !esTercer(ll)).length : 0
     const cuantosMejores = hayPartidoMejorPerdedor ? MEJORES_PERDEDORES : (ganadoresUltima % 2 === 1 && ganadoresUltima > 1 ? 1 : 0)
-    if (ultimaFase && perdedoresPorFase[ultimaFase] && cuantosMejores > 0) {
+    // Si el organizador YA programó el partido de mejor perdedor (todavía sin jugar), él ya eligió quiénes son: no se
+    // calcula ningún otro candidato (antes salían marcados otros equipos que no eran los del partido programado).
+    // Los del partido programado salen con su rival ("vs …") como cualquier equipo que tiene partido pendiente.
+    const hayMejorPerdedorProgramado = bracket.some(m => esPartidoMejorPerdedor(m) && m.status !== 'finished')
+    if (!hayMejorPerdedorProgramado && ultimaFase && perdedoresPorFase[ultimaFase] && cuantosMejores > 0) {
       const puestoGeneral = {}
       tablaOrdenada.forEach((r, i) => { puestoGeneral[r.equipo.id] = i })
       perdedoresPorFase[ultimaFase]
