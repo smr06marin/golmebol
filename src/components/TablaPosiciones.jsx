@@ -92,8 +92,10 @@ function PuntoVivo({ size = 7 }) {
   return <span style={{ width: size, height: size, borderRadius: '50%', background: ROJO, display: 'inline-block', flexShrink: 0, animation: 'gmVivoPulso 1.2s ease-in-out infinite' }}/>
 }
 
-export default function TablaPosiciones({ titulo, rows, miEquipoId, vacio = 'Sin resultados aún', onClickEquipo, clasifican = 0, eliminados, rivales, mejoresPerdedores, podio, onDescontar, renderInicioEquipo, renderAccionesEquipo }) {
+export default function TablaPosiciones({ titulo, rows: filasRecibidas, miEquipoId, vacio = 'Sin resultados aún', onClickEquipo, clasifican = 0, eliminados, rivales, mejoresPerdedores, podio, onDescontar, renderInicioEquipo, renderAccionesEquipo }) {
   const { esFavorito, alternar } = useFavoritos()
+  // Una fila sin equipo (equipo borrado o sacado del torneo) no se dibuja: si no, toda la página se caía
+  const rows = (filasRecibidas || []).filter(r => r && r.equipo && r.equipo.id != null)
   if (!rows || rows.length === 0) return (
     <div style={{ background: 'linear-gradient(170deg,#0e2258,#08122e)', border: '1px solid #1e3a7a', borderRadius: '14px', padding: '40px', textAlign: 'center', color: '#8fa5cf', fontSize: '.85rem' }}>
       {vacio}

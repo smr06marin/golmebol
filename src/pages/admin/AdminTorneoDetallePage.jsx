@@ -2151,6 +2151,9 @@ export default function AdminTorneoDetallePage() {
     const tabla = {}
     eqIds.forEach(eid => {
       const eq = equipos.find(e => e.id === eid)
+      // Un equipo que quedó en el grupo pero ya no está en el torneo (lo sacaron o se borró) no se muestra:
+      // antes dejaba una fila sin equipo y la pestaña Grupos se caía con "Cannot read properties of undefined (reading 'id')".
+      if (!eq) return
       tabla[eid] = { equipo: eq, pj: 0, pg: 0, pe: 0, pp: 0, gf: 0, gc: 0, pts: 0 }
     })
     partGrupo.filter(p => p.status === 'finished').forEach(p => {

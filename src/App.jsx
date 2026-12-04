@@ -161,7 +161,7 @@ class ErrorBoundary extends Component {
         <div style={{ background: '#fff', border: '1px solid #e8eaed', borderRadius: '16px', padding: '32px', textAlign: 'center', maxWidth: '380px', boxShadow: '0 4px 20px rgba(0,0,0,.08)' }}>
           <div style={{ fontSize: '2.2rem', marginBottom: '10px' }}>😵</div>
           <div style={{ fontWeight: '700', color: '#202124', fontSize: '1rem', marginBottom: '8px' }}>Algo salió mal</div>
-          <div style={{ fontSize: '.78rem', color: '#5f6368', marginBottom: '8px' }}>Recarga la página para continuar. Si sigue pasando, avísanos por WhatsApp.</div>
+          <div style={{ fontSize: '.78rem', color: '#5f6368', marginBottom: '8px' }}>Recarga la página para continuar. Si sigue pasando, avísanos por el chat de ayuda.</div>
           <div style={{ fontSize: '.65rem', color: '#9aa0a6', marginBottom: '18px', wordBreak: 'break-word' }}>{String(this.state.error?.message || this.state.error)}</div>
           <button onClick={() => recargarSinCache()}
             style={{ width: '100%', padding: '12px', background: '#1a73e8', border: 'none', borderRadius: '10px', cursor: 'pointer', color: '#fff', fontWeight: '700', fontSize: '.9rem' }}>
