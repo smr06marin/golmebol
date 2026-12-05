@@ -29,6 +29,15 @@ function rolActualLabel(p) {
   return 'jugador'
 }
 
+// Error de la base de datos en palabras simples (antes salía el mensaje técnico en inglés)
+function mensajeError(e) {
+  const m = String(e?.message || '')
+  if (/function .*lider_|Could not find the function|does not exist/i.test(m)) return 'Falta activar esta opción en el sistema. Avísale al administrador de Golmebol.'
+  if (/row-level security|permission denied/i.test(m)) return 'No tienes permiso para hacer esto. Avísale al administrador de Golmebol.'
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sin conexión. Revisa tu internet e intenta otra vez.'
+  return m || 'No se pudo guardar. Intenta otra vez.'
+}
+
 function ModalNuevoArbitro({ onClose, onCreado }) {
   const [form,     setForm]     = useState({ name:'', numero_cedula:'', telefono:'', city:'' })
   const [loading,  setLoading]  = useState(false)
@@ -59,11 +68,11 @@ function ModalNuevoArbitro({ onClose, onCreado }) {
       return
     }
     setLoading(true)
-    const { data: actualizado, error: errUpd } = await supabase.from('players').update({
-      es_arbitro: true, activo_membresia: true, fecha_vencimiento: null,
-    }).eq('id', existente.id).select().single()
+    // Por la función de la base de datos (solo la puede usar el árbitro líder): las reglas de la tabla de
+    // jugadores no le dejan cambiar fichas directamente (ver migracion_lider_crea_arbitros.sql)
+    const { data: actualizado, error: errUpd } = await supabase.rpc('lider_habilitar_arbitro', { p_player_id: existente.id })
     setLoading(false)
-    if (errUpd) { setError('Error: ' + errUpd.message); return }
+    if (errUpd) { setError(mensajeError(errUpd)); return }
     onCreado(actualizado); onClose()
   }
 
@@ -72,17 +81,18 @@ function ModalNuevoArbitro({ onClose, onCreado }) {
     setLoading(true)
     // Gratis: queda activo de inmediato, sin membresía ni vencimiento. Solo le
     // falta entrar con su cédula en /jugador/login y crear su contraseña.
-    const { data, error: err } = await supabase.from('players').insert({
-      ...form, rol:'arbitro', es_arbitro:true,
-      activo_membresia:true, fecha_vencimiento:null, primer_ingreso:false,
-    }).select().single()
-    if (err) { setError('Error: ' + err.message); setLoading(false); return }
+    // Se crea por una función de la base de datos que solo puede usar el árbitro líder (antes se escribía
+    // directo en la tabla de jugadores y salía "new row violates row-level security policy").
+    const { data, error: err } = await supabase.rpc('lider_crear_arbitro', {
+      p_nombre: form.name, p_cedula: form.numero_cedula, p_telefono: form.telefono || '', p_ciudad: form.city || '',
+    })
+    if (err) { setError(mensajeError(err)); setLoading(false); return }
     if (fotoFile && data?.id) {
       const path = `fotos/${data.id}.${fotoFile.name.split('.').pop()}`
       const { error: upErr } = await supabase.storage.from('players').upload(path, fotoFile, { upsert:true })
       if (!upErr) {
         const { data: urlData } = supabase.storage.from('players').getPublicUrl(path)
-        await supabase.from('players').update({ photo_url: urlData.publicUrl }).eq('id', data.id)
+        await supabase.rpc('lider_foto_arbitro', { p_player_id: data.id, p_photo_url: urlData.publicUrl })
       }
     }
     onCreado(data); onClose()
@@ -851,7 +861,7 @@ export default function ArbitroLiderPage() {
     const {error} = await supabase.storage.from('players').upload(path,file,{upsert:true})
     if (!error) {
       const {data:u} = supabase.storage.from('players').getPublicUrl(path)
-      await supabase.from('players').update({photo_url:u.publicUrl}).eq('id',arb.id)
+      await supabase.rpc('lider_foto_arbitro', { p_player_id: arb.id, p_photo_url: u.publicUrl })
       fetchArbitros()
     }
     setUploading(null)
