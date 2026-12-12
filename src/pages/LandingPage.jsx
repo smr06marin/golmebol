@@ -380,7 +380,8 @@ export default function LandingPage({ modo = 'inicio' }) {
   const [siteConfig, setSiteConfig] = useState(null)
   const [patrocinadores, setPatrocinadores] = useState(() => leerCacheRapido('landing_patrocinadores') || [])
   const [pollaCfg, setPollaCfg] = useState(() => leerCacheRapido('landing_polla') || null)       // Polla Golmebol (la activa el administrador principal)
-  const [igJuego, setIgJuego] = useState(() => leerCacheRapido('landing_juego_ig') || null)   // cuenta de Instagram que desbloquea el balón
+  const [igJuego, setIgJuego] = useState(() => leerCacheRapido('landing_juego_ig') || null)
+  const [juegoApagado, setJuegoApagado] = useState(() => !!leerCacheRapido('landing_juego_apagado'))   // el administrador puede apagar el juego (los récords no se borran)   // cuenta de Instagram que desbloquea el balón
   const [portadaInicio, setPortadaInicio] = useState(() => leerCacheRapido('landing_portada') || null) // { url } — imagen de fondo del inicio (se sube en /admin/patrocinadores)
   const fondoPc = useFondoReducido(portadaInicio?.pc || portadaInicio?.url, 1920, 1080)
   const fondoMovil = useFondoReducido(portadaInicio?.movil || portadaInicio?.url, 900, 1600)
@@ -733,6 +734,9 @@ export default function LandingPage({ modo = 'inicio' }) {
     const ig = (crudo.juego?.instagram || '').trim() || null
     setIgJuego(ig)
     guardarCacheRapido('landing_juego_ig', ig)
+    const apagado = !!crudo.juego?.apagado
+    setJuegoApagado(apagado)
+    guardarCacheRapido('landing_juego_apagado', apagado)
     const polla = leerConfigPolla(crudo)
     setPollaCfg(polla)
     guardarCacheRapido('landing_polla', polla)
@@ -967,7 +971,7 @@ export default function LandingPage({ modo = 'inicio' }) {
         {/* Luces de estadio que barren el fondo y chispas (se mueven con el dedo) */}
         <FondoEstadio/>
         {/* Balón que se puede patear: minijuego de dominadas */}
-        {!soloTorneos && <Dominadas contenedor={heroRef} instagram={igJuego}/>}
+        {!soloTorneos && !juegoApagado && <Dominadas contenedor={heroRef} instagram={igJuego}/>}
         {/* Síguenos: las redes de Golmebol, arriba de la portada */}
         <nav className="gm-redes" aria-label="Redes sociales de Golmebol">
           <span className="gm-redes-tit">SÍGUENOS</span>
