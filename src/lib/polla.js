@@ -8,6 +8,10 @@ import { supabase } from './supabase'
 
 export const PUNTOS = { exacto: 6, empate: 3, ganador: 2, dobleDesde: ['semifinal', 'final'] }
 
+// Con pocos jugando no se muestra el número (se ve vacío): sale una invitación a jugar
+export const MIN_JUGANDO = 10
+export const muestraJugando = n => (n || 0) >= MIN_JUGANDO
+
 export const FASES = { cuartos: 'Cuartos de final', semifinal: 'Semifinal', final: 'Final' }
 
 export const multiplicador = fase => (PUNTOS.dobleDesde.includes(fase) ? 2 : 1)

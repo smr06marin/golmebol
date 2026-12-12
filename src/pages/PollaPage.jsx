@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/authStore'
 import { LIMA, FG, FC, FD } from '../components/TituloSeccion'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
-import { cargarPartidosPolla, cargarRankingPolla, guardarPronostico, leerConfigPolla, fechaPartido, cierraEn, FASES, PUNTOS, multiplicador } from '../lib/polla'
+import { cargarPartidosPolla, cargarRankingPolla, guardarPronostico, leerConfigPolla, fechaPartido, cierraEn, FASES, PUNTOS, multiplicador, muestraJugando } from '../lib/polla'
 
 // ── POLLA GOLMEBOL ───────────────────────────────────────────────────────────
 // 1) Pronosticar: el jugador pone el marcador de cada partido (cuartos, semis, final) antes de que empiece.
@@ -269,8 +269,14 @@ export default function PollaPage() {
           {tab === 'tabla' && (
             <div style={{ marginTop: 14, background: C.card, border: `1px solid ${C.border}`, borderRadius: 18, overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', borderBottom: `1px solid ${C.border}`, fontSize: '.8rem', fontWeight: 800, color: C.muted, letterSpacing: '.08em' }}>
-                <span>POSICIONES</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Users size={14}/> {ranking?.participantes || 0} JUGANDO</span>
+                <span>POSICIONES</span>{muestraJugando(ranking?.participantes) && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Users size={14}/> {ranking.participantes} JUGANDO</span>}
               </div>
+              {ranking && !muestraJugando(ranking.participantes) && (
+                <div style={{ padding: '14px', textAlign: 'center', background: 'rgba(200,245,60,.08)', borderBottom: `1px solid ${C.border}` }}>
+                  <div style={{ fontFamily: FG, fontWeight: 900, fontSize: '1.35rem', textTransform: 'uppercase', color: LIMA }}>¡La polla está empezando!</div>
+                  <div style={{ color: C.text2, fontSize: '.88rem', fontWeight: 700, marginTop: 2 }}>Juega gratis y gana. ¡Sé de los primeros!</div>
+                </div>
+              )}
               {!ranking?.filas?.length ? (
                 <div style={{ padding: 20, textAlign: 'center', color: C.text2 }}>Todavía nadie ha pronosticado. ¡Sé el primero!</div>
               ) : ranking.filas.map(f => (

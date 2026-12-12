@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Trophy, ArrowRight, Clock, Users } from 'lucide-react'
 import { LIMA, FG, FC, FD } from './TituloSeccion'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
-import { cargarPartidosPolla, cargarRankingPolla, proximoAbierto, cierraEn, fechaPartido, FASES, PUNTOS } from '../lib/polla'
+import { cargarPartidosPolla, cargarRankingPolla, proximoAbierto, cierraEn, fechaPartido, FASES, PUNTOS, muestraJugando } from '../lib/polla'
 
 // Tarjeta de la POLLA GOLMEBOL en la página de inicio: premio, próximo partido con cuenta regresiva,
 // los 3 primeros y el botón grande para jugar. Solo sale si el administrador la activó.
@@ -43,7 +43,10 @@ export default function PollaPortada({ config, enPortada = false }) {
   if (!config) return null
   const prox = proximoAbierto(partidos)
   const cierra = prox ? cierraEn(prox.played_at) : null
-  const top = ranking?.filas || []
+  // «Van ganando» solo cuando alguien ya tiene puntos (antes del primer partido saldrían todos en 0)
+  const top = (ranking?.filas || []).filter(f => f.puntos > 0)
+  const nJugando = ranking?.participantes || 0
+  const textoJugando = muestraJugando(nJugando) ? `${nJugando} jugando` : '¡Sé de los primeros en jugar!'
   const ir = () => navigate('/polla')
 
   // Versión pequeña para la portada (cuando el juego del balón está apagado): solo el próximo partido y el botón
@@ -68,6 +71,7 @@ export default function PollaPortada({ config, enPortada = false }) {
             </div>
           </div>
         )}
+        {ranking && <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: '.76rem', fontWeight: 800, color: '#c9c9c9' }}><Users size={13} color={LIMA}/> {textoJugando}</div>}
         <button type="button" className="polla-cta" onClick={ir}
           style={{ marginTop: 10, width: '100%', height: 50, borderRadius: 12, border: 'none', background: LIMA, color: '#10160a', fontFamily: FG, fontWeight: 900, fontSize: '1.3rem', letterSpacing: '.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', boxShadow: '0 6px 20px rgba(200,245,60,.25)' }}>
           Jugar la polla <ArrowRight size={20}/>
@@ -129,7 +133,7 @@ export default function PollaPortada({ config, enPortada = false }) {
             <div style={{ marginTop: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: FC, fontWeight: 700, fontSize: '.78rem', letterSpacing: '.18em', color: '#8a8a8a', textTransform: 'uppercase', marginBottom: 6 }}>
                 <span>Van ganando</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Users size={13}/> {ranking?.participantes || 0} jugando</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Users size={13}/> {textoJugando}</span>
               </div>
               {top.map((f, i) => (
                 <div key={f.player_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderTop: i ? '1px solid #1d232c' : 'none' }}>
@@ -141,6 +145,12 @@ export default function PollaPortada({ config, enPortada = false }) {
                   <span style={{ fontFamily: FD, fontSize: '1.5rem', color: LIMA }}>{f.puntos}<small style={{ fontSize: '.8rem', marginLeft: 3, color: '#8a8a8a' }}>PTS</small></span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {ranking && top.length === 0 && (
+            <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, color: '#fff', fontWeight: 800, fontSize: '.92rem' }}>
+              <Users size={16} color={LIMA}/> {textoJugando}
             </div>
           )}
 
