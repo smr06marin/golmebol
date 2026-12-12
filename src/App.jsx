@@ -46,6 +46,7 @@ const PlayerTorneoPage        = lazy(() => import('./pages/PlayerTorneoPage'))
 import { PREDIX_ACTIVO } from './lib/funcionesActivas'
 import { portalConocido, marcarPortal, olvidarPortal, olvidarPerfilGuardado } from './lib/perfilPrevio'
 const PlayerApuestasPage      = lazy(() => import('./pages/PlayerApuestasPage'))
+const PollaPage               = lazy(() => import('./pages/PollaPage'))
 const PlayerNoticiasPage      = lazy(() => import('./pages/PlayerNoticiasPage'))
 const PlayerHistorialPage     = lazy(() => import('./pages/PlayerHistorialPage'))
 const TorneoPublicoPage       = lazy(() => import('./pages/TorneoPublicoPage'))
@@ -580,6 +581,7 @@ export default function App() {
 
           {/* Portal jugador */}
           <Route path="/jugador/login"      element={<PlayerLoginPage/>}/>
+          <Route path="/polla"              element={<PollaPage/>}/>
           <Route path="/jugador"            element={<PlayerRoute><PlayerHomePage/></PlayerRoute>}/>
           <Route path="/jugador/torneo/:id" element={<PlayerRoute><PlayerTorneoPage/></PlayerRoute>}/>
           <Route path="/jugador/apuestas"   element={PREDIX_ACTIVO ? <PlayerRoute><PlayerApuestasPage/></PlayerRoute> : <Navigate to="/jugador" replace/>}/>

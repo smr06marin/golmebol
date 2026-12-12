@@ -21,6 +21,8 @@ import FelicitacionCampeon from '../components/FelicitacionCampeon'
 import PortadaTop10 from '../components/PortadaTop10'
 import TituloSeccion, { FD, FC, FG } from '../components/TituloSeccion'
 import Dominadas from '../components/DominadasJuego'
+import PollaPortada from '../components/PollaPortada'
+import { leerConfigPolla } from '../lib/polla'
 import { FondoEstadio, Revelar } from '../components/InicioEfectos'
 import { vibrar } from '../lib/efectos'
 import BotonTransmision from '../components/BotonTransmision'
@@ -377,6 +379,7 @@ export default function LandingPage({ modo = 'inicio' }) {
   const [tick, setTick] = useState(0)
   const [siteConfig, setSiteConfig] = useState(null)
   const [patrocinadores, setPatrocinadores] = useState(() => leerCacheRapido('landing_patrocinadores') || [])
+  const [pollaCfg, setPollaCfg] = useState(() => leerCacheRapido('landing_polla') || null)       // Polla Golmebol (la activa el administrador principal)
   const [igJuego, setIgJuego] = useState(() => leerCacheRapido('landing_juego_ig') || null)   // cuenta de Instagram que desbloquea el balón
   const [portadaInicio, setPortadaInicio] = useState(() => leerCacheRapido('landing_portada') || null) // { url } — imagen de fondo del inicio (se sube en /admin/patrocinadores)
   const fondoPc = useFondoReducido(portadaInicio?.pc || portadaInicio?.url, 1920, 1080)
@@ -730,6 +733,9 @@ export default function LandingPage({ modo = 'inicio' }) {
     const ig = (crudo.juego?.instagram || '').trim() || null
     setIgJuego(ig)
     guardarCacheRapido('landing_juego_ig', ig)
+    const polla = leerConfigPolla(crudo)
+    setPollaCfg(polla)
+    guardarCacheRapido('landing_polla', polla)
   }
 
   async function fetchPatrocinadores() {
@@ -1178,6 +1184,9 @@ export default function LandingPage({ modo = 'inicio' }) {
       })()}
 
       {!soloTorneos && (<>
+      {/* ── Polla Golmebol: adivinar marcadores (solo sale si el administrador la activó) ── */}
+      {pollaCfg && <Revelar><PollaPortada config={pollaCfg}/></Revelar>}
+
       {/* ── Partidos (hoy / por día) con los que están en vivo ya incluidos; "VER EN VIVO" del inicio baja hasta acá ── */}
       <div ref={vivoRef}>
         <Revelar><PartidosDelDia partidosVivo={partidosVivo} onVerDetalleVivo={setDetalleVivoId} senalVivo={senalVivo} streamPorPartido={emparejados.porPartido}/></Revelar>

@@ -182,7 +182,14 @@ function ModalRecuperarPass({ onClose }) {
 }
 
 // A dónde va cada cuenta al terminar de entrar (jugador por defecto).
+// Si llegó desde la Polla Golmebol (/jugador/login?volver=/polla), vuelve allá después de entrar
+function destinoVolver() {
+  try { const v = new URLSearchParams(window.location.search).get('volver'); return v === '/polla' ? v : null } catch { return null }
+}
+
 function rutaDeCuenta(p) {
+  const volver = destinoVolver()
+  if (volver) return volver
   if (p?.es_arbitro_lider) return '/arbitro/lider'
   if (p?.rol === 'arbitro' && !p?.es_arbitro) return '/arbitro'
   if (p?.rol === 'profesor' || p?.es_profesor || p?.es_profesor_coordinador) return '/escuela'
