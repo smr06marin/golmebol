@@ -953,7 +953,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       <FelicitacionCampeon/>
 
       {/* ── Hero: oscuro con acento verde ── */}
-      <div ref={heroRef} className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: portadaInicio?.top10 ? '78px 16px 152px' : '80px 16px 152px', textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
+      <div ref={heroRef} className={portadaInicio?.url ? 'gm-hero-portada' : undefined} style={{ position: 'relative', padding: `${portadaInicio?.top10 ? 78 : 80}px 16px ${juegoApagado ? 44 : 152}px`, textAlign: 'center', overflow: 'hidden', display: portadaInicio?.url ? 'flex' : undefined, alignItems: portadaInicio?.url ? 'flex-end' : undefined,
         background: portadaInicio?.top10 ? `radial-gradient(60% 40% at 50% 26%, rgba(200,245,60,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 12.5%), linear-gradient(180deg, #10151c 0%, #0b0e12 70%, ${S.bg} 100%)` : portadaInicio?.url ? S.bg : `radial-gradient(circle at 50% -10%, ${S.bg2}, ${S.bg} 65%)` }}>
         {portadaInicio?.top10 ? null : portadaInicio?.url ? (
           <>
@@ -983,8 +983,6 @@ export default function LandingPage({ modo = 'inicio' }) {
           ))}
         </nav>
         {/* Portada TOP 10: los 10 jugadores con mejor media (se cambia por una foto desde Admin › Patrocinadores) */}
-        {/* Con el juego del balón apagado, la Polla Golmebol sube a ocupar su lugar arriba en la portada */}
-        {juegoApagado && pollaCfg && <PollaPortada config={pollaCfg} enPortada/>}
         {portadaInicio?.top10 && (
           <div style={{ position: 'relative', marginBottom: '26px' }}>
             <PortadaTop10 datos={portadaInicio.top10}/>
@@ -1018,6 +1016,8 @@ export default function LandingPage({ modo = 'inicio' }) {
               </button>
               <BotonAvisos cristal/>
             </div>
+            {/* Con el juego del balón apagado, la Polla Golmebol ocupa el espacio que dejaba el balón */}
+            {juegoApagado && pollaCfg && <PollaPortada config={pollaCfg} enPortada/>}
           </div>
         </div>
       </div>

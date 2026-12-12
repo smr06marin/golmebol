@@ -48,7 +48,7 @@ export default function PollaPortada({ config, enPortada = false }) {
 
   // Versión pequeña para la portada (cuando el juego del balón está apagado): solo el próximo partido y el botón
   if (enPortada) return (
-    <div style={{ position: 'relative', maxWidth: 440, margin: '0 auto 22px', textAlign: 'left' }}>
+    <div style={{ position: 'relative', width: '100%', margin: '14px auto 0', textAlign: 'left' }}>
       <style>{CSS}</style>
       <div className="gm-cristal" style={{ borderRadius: 18, padding: '10px 12px 12px', border: '1px solid rgba(200,245,60,.35)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontFamily: FC, fontWeight: 700, fontSize: '.74rem', letterSpacing: '.18em', color: LIMA, textTransform: 'uppercase' }}>
