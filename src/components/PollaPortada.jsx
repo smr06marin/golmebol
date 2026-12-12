@@ -46,8 +46,38 @@ export default function PollaPortada({ config, enPortada = false }) {
   const top = ranking?.filas || []
   const ir = () => navigate('/polla')
 
+  // Versión pequeña para la portada (cuando el juego del balón está apagado): solo el próximo partido y el botón
+  if (enPortada) return (
+    <div style={{ position: 'relative', maxWidth: 440, margin: '0 auto 22px', textAlign: 'left' }}>
+      <style>{CSS}</style>
+      <div className="gm-cristal" style={{ borderRadius: 18, padding: '10px 12px 12px', border: '1px solid rgba(200,245,60,.35)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontFamily: FC, fontWeight: 700, fontSize: '.74rem', letterSpacing: '.18em', color: LIMA, textTransform: 'uppercase' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Trophy size={13}/> Polla Golmebol</span>
+          {cierra && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, letterSpacing: '.06em', whiteSpace: 'nowrap' }}><Clock size={12}/> Cierra en {cierra}</span>}
+        </div>
+        {prox && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <Escudo equipo={prox.home} size={36}/>
+              <span style={{ fontWeight: 900, fontSize: '.76rem', textTransform: 'uppercase', lineHeight: 1.05, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{prox.home?.name}</span>
+            </div>
+            <span style={{ fontFamily: FD, color: LIMA, fontSize: '1.3rem' }}>VS</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, justifyContent: 'flex-end', textAlign: 'right' }}>
+              <span style={{ fontWeight: 900, fontSize: '.76rem', textTransform: 'uppercase', lineHeight: 1.05, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{prox.away?.name}</span>
+              <Escudo equipo={prox.away} size={36}/>
+            </div>
+          </div>
+        )}
+        <button type="button" className="polla-cta" onClick={ir}
+          style={{ marginTop: 10, width: '100%', height: 50, borderRadius: 12, border: 'none', background: LIMA, color: '#10160a', fontFamily: FG, fontWeight: 900, fontSize: '1.3rem', letterSpacing: '.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', boxShadow: '0 6px 20px rgba(200,245,60,.25)' }}>
+          Jugar la polla <ArrowRight size={20}/>
+        </button>
+      </div>
+    </div>
+  )
+
   return (
-    <section style={enPortada ? { position: 'relative', maxWidth: 560, margin: '0 auto 26px', textAlign: 'left' } : { maxWidth: 1120, margin: '0 auto', padding: '40px 16px 0' }}>
+    <section style={{ maxWidth: 1120, margin: '0 auto', padding: '40px 16px 0' }}>
       <style>{CSS}</style>
       <div role="button" tabIndex={0} onClick={ir} onKeyDown={e => { if (e.key === 'Enter') ir() }}
         style={{ position: 'relative', overflow: 'hidden', cursor: 'pointer', borderRadius: 22, padding: 2,
