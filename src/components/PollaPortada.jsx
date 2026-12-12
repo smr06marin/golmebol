@@ -25,7 +25,7 @@ function Escudo({ equipo, size = 46 }) {
   )
 }
 
-export default function PollaPortada({ config }) {
+export default function PollaPortada({ config, enPortada = false }) {
   const navigate = useNavigate()
   const [partidos, setPartidos] = useState([])
   const [ranking, setRanking] = useState(null)
@@ -47,7 +47,7 @@ export default function PollaPortada({ config }) {
   const ir = () => navigate('/polla')
 
   return (
-    <section style={{ maxWidth: 1120, margin: '0 auto', padding: '40px 16px 0' }}>
+    <section style={enPortada ? { position: 'relative', maxWidth: 560, margin: '0 auto 26px', textAlign: 'left' } : { maxWidth: 1120, margin: '0 auto', padding: '40px 16px 0' }}>
       <style>{CSS}</style>
       <div role="button" tabIndex={0} onClick={ir} onKeyDown={e => { if (e.key === 'Enter') ir() }}
         style={{ position: 'relative', overflow: 'hidden', cursor: 'pointer', borderRadius: 22, padding: 2,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Trophy, Minus, Plus, Check, Lock, Clock, LogIn, Users } from 'lucide-react'
+import { ChevronLeft, Trophy, Minus, Plus, Check, Lock, Clock, LogIn, Users, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/authStore'
 import { LIMA, FG, FC, FD } from '../components/TituloSeccion'
@@ -118,7 +118,8 @@ function TarjetaPartido({ p, logueado, onGuardado }) {
 
 export default function PollaPage() {
   const navigate = useNavigate()
-  const { user, loading: cargandoSesion } = useAuthStore()
+  const { user, loading: cargandoSesion, logout } = useAuthStore()
+  const [perfil, setPerfil] = useState(null) // { uid, data } — el jugador de la cuenta con sesión
   const [config, setConfig] = useState(undefined)
   const [partidos, setPartidos] = useState(null)
   const [ranking, setRanking] = useState(null)
@@ -130,6 +131,22 @@ export default function PollaPage() {
       .then(({ data }) => setConfig(leerConfigPolla(data?.portada_inicio)))
       .catch(() => setConfig(null))
   }, [])
+
+  // Quién está jugando: la polla es solo para jugadores, identificados por su cédula
+  const uid = user?.id || null
+  useEffect(() => {
+    if (!uid) return
+    supabase.from('players').select('id, name, numero_cedula, photo_face_url, photo_url').eq('user_id', uid).limit(1).maybeSingle()
+      .then(({ data }) => setPerfil({ uid, data: data || null }), () => setPerfil({ uid, data: null }))
+  }, [uid])
+  // undefined: cargando · null: sin sesión o la cuenta no es de jugador · {…}: el jugador
+  const jugador = cargandoSesion ? undefined : !uid ? null : perfil?.uid === uid ? perfil.data : undefined
+
+  async function entrarConCedula() {
+    try { await supabase.auth.signOut() } catch { /* igual se sale */ }
+    logout()
+    navigate('/jugador/login?volver=/polla')
+  }
 
   useEffect(() => {
     if (cargandoSesion) return
@@ -148,7 +165,8 @@ export default function PollaPage() {
     cargarRankingPolla(200).then(setRanking).catch(() => {})
   }
 
-  const logueado = !!user
+  const logueado = !!jugador
+  const ced = String(jugador?.numero_cedula || '')
   const yo = ranking?.yo
   const pendientes = (partidos || []).filter(p => !p.cerrado && p.played_at && !p.mio).length
 
@@ -182,11 +200,27 @@ export default function PollaPage() {
 
         {config && (<>
           {/* Mis puntos / entrar */}
-          {!cargandoSesion && !logueado ? (
+          {logueado && (
+            <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 12, background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: '10px 12px' }}>
+              <div style={{ width: 48, height: 48, borderRadius: '50%', overflow: 'hidden', background: C.border, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {jugador.photo_face_url || jugador.photo_url
+                  ? <img src={urlMini(jugador.photo_face_url || jugador.photo_url, 48)} onError={alFallarMini} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '50% 25%' }}/>
+                  : <UserRound size={24} color={C.muted}/>}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: '.7rem', fontWeight: 800, letterSpacing: '.12em', color: C.muted }}>JUEGAS COMO</div>
+                <div style={{ fontWeight: 900, fontSize: '1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: 'capitalize' }}>{(jugador.name || '').toLowerCase()}</div>
+                {ced && <div style={{ fontSize: '.78rem', color: C.muted, fontWeight: 700 }}>Cédula ••••{ced.slice(-4)}</div>}
+              </div>
+              <button type="button" onClick={entrarConCedula}
+                style={{ flexShrink: 0, background: 'transparent', border: `1px solid ${C.border}`, color: C.text2, borderRadius: 10, padding: '8px 10px', fontSize: '.8rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>No soy yo</button>
+            </div>
+          )}
+          {!cargandoSesion && jugador !== undefined && !logueado ? (
             <div style={{ marginTop: 14, background: C.card, border: `1px solid ${LIMA}`, borderRadius: 18, padding: 18, textAlign: 'center' }}>
-              <div style={{ fontWeight: 900, fontSize: '1.15rem' }}>Para jugar, entra con tu cédula</div>
-              <div style={{ color: C.text2, fontSize: '.9rem', marginTop: 4 }}>La polla es solo para jugadores registrados en Golmebol. Es gratis.</div>
-              <button type="button" onClick={() => navigate('/jugador/login?volver=/polla')}
+              <div style={{ fontWeight: 900, fontSize: '1.15rem' }}>{user ? 'Esta cuenta no es de jugador' : 'Para jugar, entra con tu cédula'}</div>
+              <div style={{ color: C.text2, fontSize: '.9rem', marginTop: 4 }}>{user ? 'La polla es solo para jugadores. Entra con tu cédula de jugador.' : 'La polla es solo para jugadores registrados en Golmebol. Es gratis.'}</div>
+              <button type="button" onClick={user ? entrarConCedula : () => navigate('/jugador/login?volver=/polla')}
                 style={{ marginTop: 14, width: '100%', height: 56, borderRadius: 14, border: 'none', background: LIMA, color: '#10160a', fontFamily: FG, fontWeight: 900, fontSize: '1.35rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer' }}>
                 <LogIn size={22}/> Entrar y jugar
               </button>

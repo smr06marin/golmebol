@@ -983,6 +983,8 @@ export default function LandingPage({ modo = 'inicio' }) {
           ))}
         </nav>
         {/* Portada TOP 10: los 10 jugadores con mejor media (se cambia por una foto desde Admin › Patrocinadores) */}
+        {/* Con el juego del balón apagado, la Polla Golmebol sube a ocupar su lugar arriba en la portada */}
+        {juegoApagado && pollaCfg && <PollaPortada config={pollaCfg} enPortada/>}
         {portadaInicio?.top10 && (
           <div style={{ position: 'relative', marginBottom: '26px' }}>
             <PortadaTop10 datos={portadaInicio.top10}/>
@@ -1189,7 +1191,7 @@ export default function LandingPage({ modo = 'inicio' }) {
 
       {!soloTorneos && (<>
       {/* ── Polla Golmebol: adivinar marcadores (solo sale si el administrador la activó) ── */}
-      {pollaCfg && <Revelar><PollaPortada config={pollaCfg}/></Revelar>}
+      {pollaCfg && !juegoApagado && <Revelar><PollaPortada config={pollaCfg}/></Revelar>}
 
       {/* ── Partidos (hoy / por día) con los que están en vivo ya incluidos; "VER EN VIVO" del inicio baja hasta acá ── */}
       <div ref={vivoRef}>
