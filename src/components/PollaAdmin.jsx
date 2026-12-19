@@ -44,6 +44,8 @@ export default function PollaAdmin() {
         premio: premio.trim(),
         // Al activar por primera vez (o cambiar de torneo) la polla empieza desde ahora
         desde: activa && (!mismoTorneo || !actual.desde) ? new Date().toISOString() : (actual.desde || null),
+        // El partido con rival por definir (Semifinal 2) se conserva si sigue siendo el mismo torneo
+        ...(mismoTorneo && actual.especial ? { especial: actual.especial } : {}),
       }
       const portada = { ...(data?.portada_inicio || {}), polla: nueva }
       const { error } = await supabase.from('site_config').upsert({ id: true, portada_inicio: portada, updated_at: new Date().toISOString() }, { onConflict: 'id' })
@@ -88,6 +90,11 @@ export default function PollaAdmin() {
         {activa && <button type="button" disabled={guardando} onClick={() => guardar(false)} style={{ ...btn, background: '#fce8e6', color: '#c5221f' }}>Apagar la polla</button>}
         <a href="/polla" target="_blank" rel="noopener noreferrer" style={{ ...btn, background: '#f1f3f4', color: '#202124', textDecoration: 'none' }}><ExternalLink size={16}/> Ver la polla</a>
       </div>
+      {cfg?.especial?.activa && (
+        <div style={{ marginTop: 12, fontSize: '.85rem', color: '#5f6368', background: '#f8f9fa', borderRadius: 8, padding: '8px 12px' }}>
+          ✓ <b>{cfg.especial.titulo || 'Semifinal 2'}</b> con rival por definir: activa en la polla (los jugadores escogen el rival y el marcador).
+        </div>
+      )}
       {aviso && <div style={{ marginTop: 10, fontSize: '.88rem', fontWeight: 600, color: aviso.tipo === 'ok' ? '#137333' : '#c5221f' }}>{aviso.texto}</div>}
     </div>
   )

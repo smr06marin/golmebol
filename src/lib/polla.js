@@ -53,6 +53,22 @@ export async function guardarPronostico(matchId, h, a) {
   return true
 }
 
+// ── PARTIDO CON RIVAL POR DEFINIR (ej: Semifinal 2 = Marmesas vs el que pierda la Semifinal 1) ──
+// El jugador escoge quién pierde el primer partido (ese es el rival) y el marcador.
+// Necesita migracion_polla_semifinal_por_definir.sql. Si no está, simplemente no sale.
+export async function cargarEspecialPolla() {
+  const { data, error } = await supabase.rpc('polla_especial')
+  if (error || !data?.fijo || !Array.isArray(data.opciones) || data.opciones.length < 2) return null
+  return data
+}
+
+export async function guardarEspecial(rivalId, golesFijo, golesRival) {
+  const { data, error } = await supabase.rpc('polla_especial_guardar', { p_rival: rivalId, p_fijo: golesFijo, p_rival_goles: golesRival })
+  if (error) throw new Error('Sin conexión. Revisa tu internet e intenta otra vez.')
+  if (!data?.ok) throw new Error(data?.error || 'No se pudo guardar.')
+  return true
+}
+
 // Fecha y hora en Colombia: "Sáb 12 dic · 8:00 PM"
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']

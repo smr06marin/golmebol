@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useAuthStore } from '../store/authStore'
 import { LIMA, FG, FC, FD } from '../components/TituloSeccion'
 import { urlMini, alFallarMini } from '../lib/imagenMini'
-import { cargarPartidosPolla, cargarRankingPolla, guardarPronostico, leerConfigPolla, fechaPartido, cierraEn, FASES, PUNTOS, multiplicador, muestraJugando } from '../lib/polla'
+import { cargarPartidosPolla, cargarRankingPolla, guardarPronostico, leerConfigPolla, fechaPartido, cierraEn, FASES, PUNTOS, multiplicador, muestraJugando, cargarEspecialPolla, guardarEspecial } from '../lib/polla'
 
 // ── POLLA GOLMEBOL ───────────────────────────────────────────────────────────
 // 1) Pronosticar: el jugador pone el marcador de cada partido (cuartos, semis, final) antes de que empiece.
@@ -116,12 +116,140 @@ function TarjetaPartido({ p, logueado, onGuardado }) {
   )
 }
 
+// ── Partido con rival por definir (ej: Semifinal 2 = Marmesas vs el que pierda la Semifinal 1) ──
+// Paso 1: escoger quién pierde el primer partido (ese es el rival). Paso 2: el marcador.
+function TarjetaEspecial({ e, logueado, onGuardado }) {
+  const [rival, setRival] = useState(e.mio?.rival_id ?? null)
+  const [gf, setGf] = useState(e.mio?.gf ?? null)
+  const [gr, setGr] = useState(e.mio?.gr ?? null)
+  const [estado, setEstado] = useState(null)
+  const [a, b] = e.opciones
+  const x2 = multiplicador(e.fase)
+  const ptsRival = (e.puntos_rival || 3) * x2
+  const guardado = e.mio && e.mio.rival_id === rival && e.mio.gf === gf && e.mio.gr === gr
+  const cierra = !e.cerrado ? cierraEn(e.cierra) : null
+  const rivalReal = e.real?.rival_id || null
+  const terminado = e.real?.status === 'finished' && e.real.gf != null
+  const editable = logueado && !e.cerrado
+  const equipoRival = e.opciones.find(o => o.id === (e.cerrado ? (rivalReal || e.mio?.rival_id) : rival)) || null
+  const totalPts = e.mio && rivalReal ? (e.mio.pts_rival || 0) + (e.mio.pts_marcador || 0) : null
+
+  async function guardar() {
+    if (!rival) { setEstado({ tipo: 'error', texto: 'Paso 1: escoge cuál equipo pierde.' }); return }
+    if (gf == null || gr == null) { setEstado({ tipo: 'error', texto: 'Paso 2: pon los goles de los dos equipos.' }); return }
+    setEstado({ tipo: 'guardando', texto: 'Guardando…' })
+    try {
+      await guardarEspecial(rival, gf, gr)
+      setEstado({ tipo: 'ok', texto: '¡Pronóstico guardado!' })
+      onGuardado(rival, gf, gr)
+    } catch (err) { setEstado({ tipo: 'error', texto: err.message }) }
+  }
+
+  const paso = { fontFamily: FG, fontWeight: 900, fontSize: '1.05rem', textTransform: 'uppercase', letterSpacing: '.02em', lineHeight: 1.15 }
+  const nombreCorto = t => (t?.name || '').replace(/\s+FC$/i, '')
+
+  return (
+    <div style={{ background: C.card, border: `1px solid ${guardado && !e.cerrado ? 'rgba(200,245,60,.45)' : C.border}`, borderRadius: 18, padding: '14px 14px 16px', marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '.74rem', fontWeight: 800, letterSpacing: '.06em', color: C.muted, textTransform: 'uppercase' }}>
+        <span>{e.titulo} · {fechaPartido(e.played_at)}{e.location ? ` · ${e.location}` : ''}</span>
+        {x2 > 1 && <span style={{ background: C.gold, color: '#1a1200', borderRadius: 6, padding: '2px 7px', fontWeight: 900, whiteSpace: 'nowrap' }}>PUNTOS ×{x2}</span>}
+      </div>
+
+      {/* Paso 1: el rival */}
+      <div style={{ marginTop: 12, ...paso }}>
+        <span style={{ color: LIMA }}>1.</span> ¿Quién pierde {nombreCorto(a)} vs {nombreCorto(b)} y juega contra {nombreCorto(e.fijo)}?
+      </div>
+      <div style={{ marginTop: 4, fontSize: '.8rem', fontWeight: 700, color: C.muted }}>Si aciertas: <b style={{ color: LIMA }}>+{ptsRival} puntos</b></div>
+      <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {e.opciones.map(t => {
+          const escogido = (editable ? rival : e.mio?.rival_id) === t.id
+          const esReal = rivalReal === t.id
+          const borde = esReal ? LIMA : escogido ? (rivalReal ? C.red : LIMA) : C.border
+          return (
+            <button key={t.id} type="button" disabled={!editable} onClick={() => { setRival(t.id); setEstado(null) }}
+              style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '12px 8px', borderRadius: 14, cursor: editable ? 'pointer' : 'default', fontFamily: 'inherit', color: '#fff',
+                background: escogido ? 'rgba(200,245,60,.10)' : C.card2, border: `2px solid ${borde}` }}>
+              {escogido && <span style={{ position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: '50%', background: borde, color: '#10160a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={14}/></span>}
+              <Escudo equipo={t} size={52}/>
+              <span style={{ fontWeight: 900, fontSize: '.8rem', lineHeight: 1.1, textTransform: 'uppercase', textAlign: 'center' }}>{t.name}</span>
+              <span style={{ fontSize: '.7rem', fontWeight: 800, color: esReal ? LIMA : C.muted, letterSpacing: '.06em' }}>{esReal ? 'FUE EL RIVAL' : 'PIERDE'}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Paso 2: el marcador */}
+      <div style={{ marginTop: 16, ...paso }}><span style={{ color: LIMA }}>2.</span> Marcador del partido</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 10 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
+          <Escudo equipo={e.fijo}/>
+          <div style={{ fontWeight: 900, fontSize: '.86rem', lineHeight: 1.1, textTransform: 'uppercase' }}>{e.fijo?.name}</div>
+        </div>
+        {terminado ? (
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '.68rem', fontWeight: 800, color: C.muted, letterSpacing: '.12em' }}>RESULTADO</div>
+            <div style={{ fontFamily: FD, fontSize: '3rem', lineHeight: 1 }}>{e.real.gf} <span style={{ color: C.muted }}>-</span> {e.real.gr}</div>
+          </div>
+        ) : !editable ? (
+          <div style={{ fontFamily: FD, fontSize: '2.2rem', color: LIMA }}>VS</div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Contador valor={gf} onCambio={v => { setGf(v); setEstado(null) }}/>
+            <span style={{ fontFamily: FD, fontSize: '2rem', color: C.muted }}>-</span>
+            <Contador valor={gr} onCambio={v => { setGr(v); setEstado(null) }}/>
+          </div>
+        )}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
+          <Escudo equipo={equipoRival}/>
+          <div style={{ fontWeight: 900, fontSize: '.86rem', lineHeight: 1.1, textTransform: 'uppercase', color: equipoRival ? '#fff' : C.muted }}>{equipoRival?.name || (editable ? 'Escoge arriba' : 'Por definir')}</div>
+        </div>
+      </div>
+
+      {e.cerrado ? (
+        <div style={{ marginTop: 14, background: C.card2, borderRadius: 12, padding: '10px 12px', fontSize: '.88rem', fontWeight: 700 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: C.text2, minWidth: 0 }}>
+              <Lock size={15} style={{ flexShrink: 0 }}/>
+              {e.mio
+                ? <span>Tu pronóstico: <b style={{ color: '#fff' }}>{nombreCorto(e.fijo)} {e.mio.gf} - {e.mio.gr} {nombreCorto(e.opciones.find(o => o.id === e.mio.rival_id))}</b></span>
+                : 'No pronosticaste'}
+            </span>
+            {totalPts != null && (terminado || e.mio.pts_rival > 0) && <span style={{ fontFamily: FD, fontSize: '1.5rem', color: totalPts ? LIMA : C.muted, whiteSpace: 'nowrap' }}>+{totalPts} PTS</span>}
+          </div>
+          {e.mio && rivalReal && (
+            <div style={{ marginTop: 6, fontSize: '.78rem', color: C.muted }}>
+              Rival: <b style={{ color: e.mio.pts_rival ? LIMA : C.text2 }}>+{e.mio.pts_rival || 0}</b>
+              {terminado && <> · Marcador: <b style={{ color: e.mio.pts_marcador ? LIMA : C.text2 }}>+{e.mio.pts_marcador || 0}</b></>}
+            </div>
+          )}
+          {!rivalReal && <div style={{ marginTop: 6, fontSize: '.78rem', color: C.muted }}>Ya empezó el primer partido. Espera a ver quién es el rival.</div>}
+        </div>
+      ) : !logueado ? null : (
+        <>
+          <button type="button" onClick={guardar} disabled={estado?.tipo === 'guardando' || guardado}
+            style={{ marginTop: 14, width: '100%', height: 52, borderRadius: 14, border: 'none', cursor: guardado ? 'default' : 'pointer', fontFamily: FG, fontWeight: 900, fontSize: '1.25rem', letterSpacing: '.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+              background: guardado ? 'rgba(200,245,60,.12)' : LIMA, color: guardado ? LIMA : '#10160a' }}>
+            {guardado ? <><Check size={20}/> Guardado {e.mio.gf} - {e.mio.gr}</> : estado?.tipo === 'guardando' ? 'Guardando…' : e.mio ? 'Cambiar pronóstico' : 'Guardar pronóstico'}
+          </button>
+          <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '.8rem', fontWeight: 700 }}>
+            <span style={{ color: estado?.tipo === 'error' ? C.red : estado?.tipo === 'ok' ? LIMA : C.muted }}>
+              {estado?.texto || (guardado ? 'Lo puedes cambiar hasta que empiece el primer partido.' : 'Se cierra cuando empieza el primer partido.')}
+            </span>
+            {cierra && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: LIMA, whiteSpace: 'nowrap' }}><Clock size={13}/> Cierra en {cierra}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function PollaPage() {
   const navigate = useNavigate()
   const { user, loading: cargandoSesion, logout } = useAuthStore()
   const [perfil, setPerfil] = useState(null) // { uid, data } — el jugador de la cuenta con sesión
   const [config, setConfig] = useState(undefined)
   const [partidos, setPartidos] = useState(null)
+  const [especial, setEspecial] = useState(null)
   const [ranking, setRanking] = useState(null)
   const [tab, setTab] = useState('pronosticar')
   const [error, setError] = useState(null)
@@ -152,6 +280,7 @@ export default function PollaPage() {
     if (cargandoSesion) return
     cargarPartidosPolla().then(setPartidos).catch(() => { setPartidos([]); setError('No se pudo cargar la polla. Revisa tu internet.') })
     cargarRankingPolla(200).then(setRanking).catch(() => {})
+    cargarEspecialPolla().then(setEspecial).catch(() => setEspecial(null))
   }, [cargandoSesion, user?.id])
 
   const porFase = useMemo(() => {
@@ -159,6 +288,11 @@ export default function PollaPage() {
     ;(partidos || []).forEach(p => { (g[p.fase] || (g[p.fase] = [])).push(p) })
     return g
   }, [partidos])
+
+  function alGuardarEspecial(rival_id, gf, gr) {
+    setEspecial(e => e && { ...e, mio: { rival_id, gf, gr, pts_rival: 0, pts_marcador: 0 }, participantes: e.mio ? e.participantes : (e.participantes || 0) + 1 })
+    cargarRankingPolla(200).then(setRanking).catch(() => {})
+  }
 
   function alGuardar(id, h, a) {
     setPartidos(ps => ps.map(p => p.id === id ? { ...p, mio: { h, a, puntos: null }, participantes: p.mio ? p.participantes : p.participantes + 1 } : p))
@@ -168,7 +302,7 @@ export default function PollaPage() {
   const logueado = !!jugador
   const ced = String(jugador?.numero_cedula || '')
   const yo = ranking?.yo
-  const pendientes = (partidos || []).filter(p => !p.cerrado && p.played_at && !p.mio).length
+  const pendientes = (partidos || []).filter(p => !p.cerrado && p.played_at && !p.mio).length + (especial && !especial.cerrado && !especial.mio ? 1 : 0)
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, color: C.text, fontFamily: "'Inter', system-ui, sans-serif", paddingBottom: 60 }}>
@@ -249,14 +383,15 @@ export default function PollaPage() {
           {tab === 'pronosticar' && (
             partidos == null ? <div style={{ marginTop: 20, color: C.muted, textAlign: 'center' }}>Cargando partidos…</div>
             : partidos.length === 0 ? <div style={{ marginTop: 16, background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20, textAlign: 'center', color: C.text2 }}>Todavía no hay partidos programados. Vuelve pronto.</div>
-            : ['cuartos', 'semifinal', 'final'].map(f => porFase[f]?.length ? (
+            : ['cuartos', 'semifinal', 'final'].map(f => porFase[f]?.length || (especial && especial.fase === f) ? (
               <div key={f} style={{ marginTop: 20 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <h2 style={{ margin: 0, fontFamily: FG, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase' }}>{FASES[f]}</h2>
                   {multiplicador(f) > 1 && <span style={{ background: C.gold, color: '#1a1200', borderRadius: 6, padding: '2px 8px', fontWeight: 900, fontSize: '.75rem' }}>PUNTOS DOBLES</span>}
                 </div>
-                {!logueado && porFase[f].some(p => !p.cerrado) && <div style={{ marginTop: 8, color: C.muted, fontSize: '.85rem', fontWeight: 700 }}>Entra con tu cédula (arriba) para poner tus marcadores.</div>}
+                {!logueado && (porFase[f].some(p => !p.cerrado) || (especial?.fase === f && !especial.cerrado)) && <div style={{ marginTop: 8, color: C.muted, fontSize: '.85rem', fontWeight: 700 }}>Entra con tu cédula (arriba) para poner tus marcadores.</div>}
                 {porFase[f].map(p => <TarjetaPartido key={p.id} p={p} logueado={logueado} onGuardado={alGuardar}/>)}
+                {especial?.fase === f && <TarjetaEspecial key={`esp-${especial.previo_id}-${logueado}`} e={especial} logueado={logueado} onGuardado={alGuardarEspecial}/>}
               </div>
             ) : (
               <div key={f} style={{ marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: C.card, border: `1px dashed ${C.border}`, borderRadius: 14, padding: '12px 14px' }}>
@@ -304,6 +439,7 @@ export default function PollaPage() {
               <li>Acertaste que era empate (sin el marcador): <b style={{ color: LIMA }}>{PUNTOS.empate} puntos</b>.</li>
               <li>Acertaste el ganador (sin el marcador): <b style={{ color: LIMA }}>{PUNTOS.ganador} puntos</b>.</li>
               <li>Semifinal y final valen <b style={{ color: C.gold }}>el doble</b>.</li>
+              {especial && <li>{especial.titulo} ({especial.fijo?.name} vs el que pierda el primer partido): acertar el rival da <b style={{ color: LIMA }}>{(especial.puntos_rival || 3) * multiplicador(especial.fase)} puntos</b>, y el marcador suma aparte aunque falles el rival.</li>}
               <li>Cuenta el marcador del partido, sin penales. Gana quien más puntos tenga después de la final; si empatan, gana quien tenga más marcadores exactos.</li>
             </ol>
           </div>
