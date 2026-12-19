@@ -43,8 +43,9 @@ export async function cargarRankingPolla(limite = 100) {
   return data || { filas: [], participantes: 0, yo: null }
 }
 
-export async function guardarPronostico(matchId, h, a) {
-  const { data, error } = await supabase.rpc('polla_guardar', { p_match: matchId, p_home: h, p_away: a })
+// pen: id del equipo que gana los penales (solo si el pronóstico es empate)
+export async function guardarPronostico(matchId, h, a, pen = null) {
+  const { data, error } = await supabase.rpc('polla_guardar', { p_match: matchId, p_home: h, p_away: a, p_penales: h === a ? pen : null })
   if (error) {
     if (/polla_guardar|function/i.test(error.message || '')) throw new Error('La polla todavía no está lista. Avísale al administrador.')
     throw new Error('Sin conexión. Revisa tu internet e intenta otra vez.')
@@ -54,7 +55,8 @@ export async function guardarPronostico(matchId, h, a) {
 }
 
 // ── PARTIDO CON RIVAL POR DEFINIR (ej: Semifinal 2 = Marmesas vs el que pierda la Semifinal 1) ──
-// El jugador escoge quién pierde el primer partido (ese es el rival) y el marcador.
+// El rival sale solo del pronóstico del primer partido (el que el jugador pone perdiendo;
+// si puso empate, el que NO gana los penales). Luego pone el marcador.
 // Necesita migracion_polla_semifinal_por_definir.sql. Si no está, simplemente no sale.
 export async function cargarEspecialPolla() {
   const { data, error } = await supabase.rpc('polla_especial')
@@ -62,11 +64,21 @@ export async function cargarEspecialPolla() {
   return data
 }
 
-export async function guardarEspecial(rivalId, golesFijo, golesRival) {
-  const { data, error } = await supabase.rpc('polla_especial_guardar', { p_rival: rivalId, p_fijo: golesFijo, p_rival_goles: golesRival })
+export async function guardarEspecial(golesFijo, golesRival) {
+  const { data, error } = await supabase.rpc('polla_especial_guardar', { p_fijo: golesFijo, p_rival_goles: golesRival })
   if (error) throw new Error('Sin conexión. Revisa tu internet e intenta otra vez.')
   if (!data?.ok) throw new Error(data?.error || 'No se pudo guardar.')
   return true
+}
+
+// El que pierde según un pronóstico { h, a, pen } (si es empate, pierde el que NO gana los penales)
+export function perdedorPronostico(mio, home, away) {
+  if (!mio || mio.h == null || mio.a == null || !home || !away) return null
+  if (mio.h > mio.a) return away
+  if (mio.a > mio.h) return home
+  if (mio.pen === home.id) return away
+  if (mio.pen === away.id) return home
+  return null
 }
 
 // Fecha y hora en Colombia: "Sáb 12 dic · 8:00 PM"

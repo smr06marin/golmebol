@@ -3,25 +3,29 @@
 -- (Semifinal 2 del Club de los Amigos: MARMESAS vs el que PIERDA
 --  El Combo del Diablo vs La Maravilla)
 -- ═══════════════════════════════════════════════════════════════════════════
--- El jugador pronostica, ANTES de que empiece el primer partido de la semifinal:
---   1) Quién pierde el primer partido (ese es el rival de Marmesas).
---   2) El marcador Marmesas vs ese rival.
+-- El rival de Marmesas sale SOLO del pronóstico del primer partido:
+--   · El que el jugador pone perdiendo en El Combo vs La Maravilla es el rival de Marmesas.
+--   · Si pone EMPATE, escoge quién gana los penales (el otro es el rival).
+-- Luego pone el marcador Marmesas vs ese rival.
 -- Puntos:
 --   · Acertar el rival ............ 3 × 2 (semifinal) = 6
 --   · Marcador (visto desde Marmesas, aunque falle el rival):
 --       exacto 6 · empate 3 · ganador 2, todo × 2 (semifinal)
 -- Se cierra cuando empieza el primer partido de la semifinal.
+-- Además: en TODOS los partidos de la polla, si el jugador pone empate escoge quién gana los penales.
 -- Cuando el organizador cree el partido real (Marmesas vs el perdedor) los puntos se calculan solos
 -- con ese partido. Ese partido NO sale aparte en la polla (para que no se cuente dos veces).
 --
 -- Necesita migracion_polla_golmebol.sql. Se puede correr varias veces sin problema.
 -- ═══════════════════════════════════════════════════════════════════════════
 
+-- Quién gana los penales cuando el jugador pronostica empate
+alter table public.polla_pronosticos add column if not exists penales_ganador uuid references public.teams(id) on delete set null;
+
 create table if not exists public.polla_especial_pron (
   id           uuid primary key default gen_random_uuid(),
   previo_id    uuid not null references public.matches(id) on delete cascade,
   player_id    uuid not null references public.players(id) on delete cascade,
-  rival_id     uuid not null references public.teams(id)   on delete cascade,
   goles_fijo   int  not null check (goles_fijo  between 0 and 30),
   goles_rival  int  not null check (goles_rival between 0 and 30),
   created_at   timestamptz not null default now(),
@@ -31,6 +35,19 @@ create table if not exists public.polla_especial_pron (
 create index if not exists polla_especial_pron_player_idx on public.polla_especial_pron(player_id);
 alter table public.polla_especial_pron enable row level security;
 revoke all on public.polla_especial_pron from anon, authenticated;
+-- (versión anterior de este archivo: el rival se escogía aparte; ahora sale del primer partido)
+alter table public.polla_especial_pron drop column if exists rival_id;
+
+-- ── El que pierde según un pronóstico (si es empate, pierde el que NO gana los penales) ──
+create or replace function public.polla_perdedor(h int, a int, pen uuid, home uuid, away uuid)
+returns uuid language sql immutable as $$
+  select case when h is null or a is null then null
+              when h > a then away
+              when a > h then home
+              when pen = home then away
+              when pen = away then home
+         end
+$$;
 
 -- ── Configuración del partido por definir (site_config.portada_inicio.polla.especial) ──
 create or replace function public.polla_especial_cfg()
@@ -72,7 +89,8 @@ language sql stable security definer set search_path = public as $$
     where m.id = public.polla_especial_real()
   )
   select pp.player_id,
-         (case when r.id is not null and r.rival_real is not null and pp.rival_id = r.rival_real
+         (case when r.id is not null and r.rival_real is not null
+                    and public.polla_perdedor(pr.goles_home, pr.goles_away, pr.penales_ganador, pv.home_team_id, pv.away_team_id) = r.rival_real
                then coalesce((e.c->>'puntos_rival')::int, 3)
                     * (case when coalesce(e.c->>'fase', 'semifinal') in ('semifinal', 'final') then 2 else 1 end)
                else 0 end)::int,
@@ -83,18 +101,22 @@ language sql stable security definer set search_path = public as $$
          pp.created_at
   from polla_especial_pron pp
   cross join e
+  join matches pv on pv.id = pp.previo_id
+  left join polla_pronosticos pr on pr.match_id = pv.id and pr.player_id = pp.player_id
   left join r on true
   where e.c is not null
     and pp.previo_id::text = e.c->>'previo_id'
 $$;
 
--- ── Guardar (o cambiar) el pronóstico del partido por definir ──
-create or replace function public.polla_especial_guardar(p_rival uuid, p_fijo int, p_rival_goles int)
+-- ── Guardar (o cambiar) el marcador del partido por definir ──
+drop function if exists public.polla_especial_guardar(uuid, int, int);
+create or replace function public.polla_especial_guardar(p_fijo int, p_rival_goles int)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_player uuid := public.polla_mi_jugador();
   e jsonb := public.polla_especial_cfg();
   pv record;
+  pr record;
   v_cierra timestamptz;
 begin
   if v_player is null then
@@ -110,17 +132,18 @@ begin
   if pv.id is null then
     return jsonb_build_object('ok', false, 'error', 'Este partido no está en la polla.');
   end if;
-  if p_rival is null or (p_rival <> pv.home_team_id and p_rival <> pv.away_team_id) then
-    return jsonb_build_object('ok', false, 'error', 'Escoge cuál equipo crees que pierde.');
-  end if;
   v_cierra := coalesce(pv.played_at, (e->>'played_at')::timestamptz);
   if pv.status <> 'scheduled' or (v_cierra is not null and v_cierra <= now()) or public.polla_especial_real() is not null then
     return jsonb_build_object('ok', false, 'error', 'Ya se cerró: el primer partido de la semifinal ya empezó.');
   end if;
-  insert into polla_especial_pron (previo_id, player_id, rival_id, goles_fijo, goles_rival)
-  values (pv.id, v_player, p_rival, p_fijo, p_rival_goles)
+  select goles_home, goles_away, penales_ganador into pr from polla_pronosticos where match_id = pv.id and player_id = v_player;
+  if public.polla_perdedor(pr.goles_home, pr.goles_away, pr.penales_ganador, pv.home_team_id, pv.away_team_id) is null then
+    return jsonb_build_object('ok', false, 'error', 'Primero guarda tu marcador del primer partido (arriba). Si pusiste empate, escoge quién gana los penales.');
+  end if;
+  insert into polla_especial_pron (previo_id, player_id, goles_fijo, goles_rival)
+  values (pv.id, v_player, p_fijo, p_rival_goles)
   on conflict (previo_id, player_id) do update
-    set rival_id = excluded.rival_id, goles_fijo = excluded.goles_fijo, goles_rival = excluded.goles_rival, updated_at = now();
+    set goles_fijo = excluded.goles_fijo, goles_rival = excluded.goles_rival, updated_at = now();
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -162,7 +185,10 @@ begin
               'status', rm.status,
               'gf', case when rm.status = 'finished' then (case when v_fijo_local then rm.home_score else rm.away_score end) end,
               'gr', case when rm.status = 'finished' then (case when v_fijo_local then rm.away_score else rm.home_score end) end) end,
-    'mio', (select jsonb_build_object('rival_id', pp.rival_id, 'gf', pp.goles_fijo, 'gr', pp.goles_rival,
+    -- El rival según el pronóstico del jugador en el primer partido
+    'rival_previsto', (select public.polla_perdedor(pr.goles_home, pr.goles_away, pr.penales_ganador, pv.home_team_id, pv.away_team_id)
+                       from polla_pronosticos pr where pr.match_id = pv.id and pr.player_id = v_player),
+    'mio', (select jsonb_build_object('gf', pp.goles_fijo, 'gr', pp.goles_rival,
                                       'pts_rival', f.pts_rival, 'pts_marcador', f.pts_marcador)
             from polla_especial_pron pp
             left join public.polla_especial_filas() f on f.player_id = pp.player_id
@@ -171,12 +197,14 @@ begin
   );
 end $$;
 
--- ── Guardar pronóstico normal: el partido real del "por definir" no se pronostica aparte ──
-create or replace function public.polla_guardar(p_match uuid, p_home int, p_away int)
+-- ── Guardar pronóstico normal (con penales si es empate). El partido real del "por definir" no se pronostica aparte ──
+drop function if exists public.polla_guardar(uuid, int, int);
+create or replace function public.polla_guardar(p_match uuid, p_home int, p_away int, p_penales uuid default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_player uuid := public.polla_mi_jugador();
   m record;
+  v_pen uuid := p_penales;
 begin
   if v_player is null then
     return jsonb_build_object('ok', false, 'error', 'Entra con tu cédula para jugar la polla.');
@@ -184,7 +212,7 @@ begin
   if p_home is null or p_away is null or p_home < 0 or p_away < 0 or p_home > 30 or p_away > 30 then
     return jsonb_build_object('ok', false, 'error', 'Marcador no válido.');
   end if;
-  select id, tournament_id, fase, status, played_at into m from matches where id = p_match;
+  select id, tournament_id, fase, status, played_at, home_team_id, away_team_id into m from matches where id = p_match;
   if m.id is null or not public.polla_es_partido(m.fase, m.tournament_id, m.played_at)
      or m.id is not distinct from public.polla_especial_real() then
     return jsonb_build_object('ok', false, 'error', 'Este partido no está en la polla.');
@@ -195,10 +223,18 @@ begin
   if m.status <> 'scheduled' or m.played_at <= now() then
     return jsonb_build_object('ok', false, 'error', 'Este partido ya empezó: no se puede cambiar el pronóstico.');
   end if;
-  insert into polla_pronosticos (match_id, player_id, goles_home, goles_away)
-  values (p_match, v_player, p_home, p_away)
+  if p_home <> p_away then
+    v_pen := null;
+  elsif v_pen is not null and v_pen <> m.home_team_id and v_pen <> m.away_team_id then
+    return jsonb_build_object('ok', false, 'error', 'Escoge quién gana los penales.');
+  elsif v_pen is null and m.id::text = public.polla_especial_cfg()->>'previo_id' then
+    return jsonb_build_object('ok', false, 'error', 'Pusiste empate: escoge quién gana los penales.');
+  end if;
+  insert into polla_pronosticos (match_id, player_id, goles_home, goles_away, penales_ganador)
+  values (p_match, v_player, p_home, p_away, v_pen)
   on conflict (match_id, player_id) do update
-    set goles_home = excluded.goles_home, goles_away = excluded.goles_away, updated_at = now();
+    set goles_home = excluded.goles_home, goles_away = excluded.goles_away,
+        penales_ganador = excluded.penales_ganador, updated_at = now();
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -222,7 +258,7 @@ begin
       'cerrado', (m.status <> 'scheduled' or (m.played_at is not null and m.played_at <= now())),
       'home', jsonb_build_object('id', th.id, 'name', th.name, 'logo_url', th.logo_url),
       'away', jsonb_build_object('id', ta.id, 'name', ta.name, 'logo_url', ta.logo_url),
-      'mio', (select jsonb_build_object('h', pp.goles_home, 'a', pp.goles_away,
+      'mio', (select jsonb_build_object('h', pp.goles_home, 'a', pp.goles_away, 'pen', pp.penales_ganador,
                       'puntos', case when m.status = 'finished'
                                      then public.polla_puntos(pp.goles_home, pp.goles_away, m.home_score, m.away_score, m.fase) end)
               from polla_pronosticos pp where pp.match_id = m.id and pp.player_id = v_player),
@@ -293,12 +329,12 @@ end $$;
 
 revoke execute on function public.polla_especial_filas() from public, anon, authenticated;
 revoke execute on function public.polla_especial_cfg() from public, anon, authenticated;
-grant execute on function public.polla_especial_guardar(uuid, int, int) to authenticated;
+grant execute on function public.polla_especial_guardar(int, int) to authenticated;
 grant execute on function public.polla_especial() to anon, authenticated;
 grant execute on function public.polla_especial_real() to anon, authenticated;
 grant execute on function public.polla_partidos() to anon, authenticated;
 grant execute on function public.polla_ranking(int) to anon, authenticated;
-grant execute on function public.polla_guardar(uuid, int, int) to authenticated;
+grant execute on function public.polla_guardar(uuid, int, int, uuid) to authenticated;
 
 -- ── Activar la Semifinal 2 del Club de los Amigos ──
 --   Primer partido: El Combo del Diablo vs La Maravilla (dom 20 dic, 8:30 PM)
@@ -315,6 +351,9 @@ set portada_inicio = jsonb_set(coalesce(portada_inicio, '{}'::jsonb), '{polla,es
       'puntos_rival', 3), true),
     updated_at = now()
 where id = true;
+
+-- Que la página vea las funciones nuevas de una vez
+notify pgrst, 'reload schema';
 
 -- Comprobación: debe salir Marmesas, las dos opciones (El Combo / La Maravilla) y cerrado = false
 select public.polla_especial() as semifinal_2;
