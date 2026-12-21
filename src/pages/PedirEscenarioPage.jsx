@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { fmtMoney, todayStr } from '../lib/escenarioHelpers'
 import { ShoppingCart, Search } from 'lucide-react'
 import TutorialPedido from '../components/TutorialPedido'
+import LinkReservasVencido, { LINKS_RESERVA_VENCIDOS } from '../components/LinkReservasVencido'
 
 // Página pública (sin login) para que un cliente arme su propio pedido desde
 // la cancha y lo mande por WhatsApp — link tipo /pedir/:escenarioId, se
@@ -134,6 +135,9 @@ export default function PedirEscenarioPage() {
     setMsg('📱 ¡Pedido enviado! Ya lo están viendo en la tienda.')
     setTimeout(()=>setMsg(''), 4000)
   }
+
+  // Links de reserva vencidos: no se muestra nada de la cancha ni se puede reservar/pedir
+  if (LINKS_RESERVA_VENCIDOS) return <LinkReservasVencido nombre={escenario?.name}/>
 
   if (loading) return (
     <div style={{ minHeight:'100vh', background:S.navy, display:'flex', alignItems:'center', justifyContent:'center', color:S.cyan, fontSize:'.9rem' }}>Cargando...</div>

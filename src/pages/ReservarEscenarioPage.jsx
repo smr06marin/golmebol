@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { getHours, slotEstado, reservasDeSlot, intervalosSolapan, horasSeguidasLibres, horaFin, todayStr, fmtDate, precioCancha, nombreCancha, fmtMoney, escenarioActivo, sincronizarReservasFijas, proximosDias } from '../lib/escenarioHelpers'
 import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
 import { fmtHora12 } from '../lib/horaHelpers'
+import LinkReservasVencido, { LINKS_RESERVA_VENCIDOS } from '../components/LinkReservasVencido'
 
 // Tema claro tipo landing page — distinto del resto del portal (que es
 // oscuro) porque esta es la página pública que un cliente cualquiera ve
@@ -138,6 +139,9 @@ export default function ReservarEscenarioPage() {
     setEstadoEnvio('ok')
     if (waUrl) window.open(waUrl, '_blank')
   }
+
+  // Links de reserva vencidos: no se muestra nada de la cancha ni se puede reservar/pedir
+  if (LINKS_RESERVA_VENCIDOS) return <LinkReservasVencido nombre={escenario?.name}/>
 
   if (loading) return (
     <div style={{ minHeight:'100vh', background:S.bg, display:'flex', alignItems:'center', justifyContent:'center', color:S.muted, fontSize:'.9rem' }}>Cargando...</div>
