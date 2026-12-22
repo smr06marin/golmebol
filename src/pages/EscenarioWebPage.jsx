@@ -268,9 +268,9 @@ const WEB_FOTOS = {
     hero: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/hero-3.webp'],
     mapa: {
       src: '/escenarios/elgol/mapa.webp', w: 1276, h: 1145,
-      zonas: { 7: [[185, 412], [600, 410], [612, 905], [92, 908]], 5: [[676, 258], [1093, 258], [1212, 946], [655, 946]] },
+      zonas: { 5: [[185, 412], [600, 410], [612, 905], [92, 908]], 7: [[676, 258], [1093, 258], [1212, 946], [655, 946]] }, // 7 = la grande (rayada), 5 = la pequeña
     },
-    cancha: { 5: '/escenarios/elgol/cancha-5.webp', 7: '/escenarios/elgol/cancha-7.webp' },
+    cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp' }, // (los archivos quedaron con el nombre cruzado)
     galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
   },
 }
