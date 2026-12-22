@@ -172,7 +172,9 @@ export default function ReservarEscenarioPage() {
   )
 
   const horas = getHours(escenario)
-  const dias = proximosDias()
+  // Un mes hacia adelante (la web del escenario deja escoger hasta 30 días o cualquier otra fecha)
+  const diasBase = proximosDias(31)
+  const dias = diasBase.some(d => d.iso === fecha) ? diasBase : [...diasBase, { iso: fecha, etiqueta: fmtDate(fecha).split(' ')[0].replace('.', ''), num: Number(fecha.slice(8)), mes: fmtDate(fecha).split(' ').pop().replace('.', '') }]
   const maxHoras = horaSel ? horasSeguidasLibres(reservas, cancha, fecha, horas, horaSel, 3) : 0
   const precioHora = precioCancha(canchas, cancha)
   const idxSel = horaSel ? horas.findIndex(x => parseInt(x,10) === parseInt(horaSel,10)) : -1

@@ -332,7 +332,7 @@ function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha }) {
               <g transform={`translate(${x} ${y})`} style={{ transition: 'opacity .3s', opacity: act ? 1 : .85 }}>
                 <rect x="-185" y="-82" width="370" height="164" rx="32" fill={act ? C.verde2 : 'rgba(4,14,9,.82)'} stroke={act ? 'none' : 'rgba(255,255,255,.4)'} strokeWidth="3"/>
                 <text x="0" y="-6" textAnchor="middle" fontFamily={FD} fontWeight="900" fontSize="78" fill={act ? '#04100a' : '#fff'}>{`FÚTBOL ${numCancha(c)}`}</text>
-                <text x="0" y="52" textAnchor="middle" fontFamily={FB} fontWeight="800" fontSize="48" fill={act ? '#04100a' : C.verde2}>{libres ? `${libres} libres` : 'Sin libres'}</text>
+                <text x="0" y="52" textAnchor="middle" fontFamily={FB} fontWeight="800" fontSize="48" fill={act ? '#04100a' : C.verde2}>{libres ? `${libres} ${libres === 1 ? 'libre' : 'libres'}` : 'Sin libres'}</text>
               </g>
             </g>
           )
@@ -370,6 +370,56 @@ function Galeria({ fotos }) {
   )
 }
 
+// Escoger el día: tira de un mes (con el mes encima) + "Otra fecha" con el calendario del celular
+function SelectorDia({ dias, fecha, onFecha }) {
+  const tira = useRef(null)
+  const enTira = dias.some(d => d.iso === fecha)
+  const elegido = new Date(fecha + 'T12:00:00')
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1)
+  const mesTxt = cap(elegido.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }))
+  const largo = cap(elegido.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }))
+  useEffect(() => {
+    // el día escogido siempre queda a la vista
+    const b = tira.current?.querySelector(`[data-dia="${fecha}"]`)
+    if (b && tira.current) tira.current.scrollTo({ left: b.offsetLeft - 24, behavior: 'smooth' })
+  }, [fecha])
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <div style={{ fontFamily: FB, fontWeight: 800, fontSize: '.95rem', color: C.texto2 }}>
+          <span style={{ color: C.verde2 }}>1.</span> Escoge el día · {mesTxt}
+        </div>
+      </div>
+      <div ref={tira} style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '10px -18px 0', padding: '0 18px 4px', scrollbarWidth: 'none' }}>
+        {dias.map((d, k) => {
+          const act = d.iso === fecha
+          const nuevoMes = k > 0 && d.num === 1
+          return (
+            <button key={d.iso} data-dia={d.iso} type="button" onClick={() => onFecha(d.iso)}
+              style={{ flexShrink: 0, width: 62, padding: '8px 0', borderRadius: 14, border: `1.5px solid ${act ? C.verde : C.borde}`, background: act ? C.verde : C.card, color: act ? '#04100a' : C.texto, cursor: 'pointer', fontFamily: FB, marginLeft: nuevoMes ? 10 : 0, position: 'relative' }}>
+              {nuevoMes && <span style={{ position: 'absolute', left: -9, top: 6, bottom: 6, width: 2, background: C.verde2, borderRadius: 2 }}/>}
+              <div style={{ fontSize: '.68rem', fontWeight: 800, textTransform: 'uppercase' }}>{d.etiqueta}</div>
+              <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.55rem', lineHeight: 1 }}>{d.num}</div>
+              <div style={{ fontSize: '.62rem', fontWeight: 700, opacity: .75 }}>{d.mes}</div>
+            </button>
+          )
+        })}
+        {/* Otra fecha: abre el calendario del celular (Android e iPhone) */}
+        <label style={{ flexShrink: 0, position: 'relative', width: 78, borderRadius: 14, border: `1.5px dashed ${!enTira ? C.verde2 : C.borde}`, background: !enTira ? 'rgba(167,255,58,.12)' : 'transparent', color: C.verde2, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, fontFamily: FB, fontWeight: 800, fontSize: '.72rem', cursor: 'pointer', overflow: 'hidden' }}>
+          <CalendarDays size={20}/>
+          OTRA FECHA
+          <input type="date" min={todayStr()} value={fecha} aria-label="Escoger otra fecha"
+            onChange={e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) onFecha(e.target.value) }}
+            style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }}/>
+        </label>
+      </div>
+      <div style={{ marginTop: 8, fontSize: '.9rem', fontWeight: 700, color: C.texto }}>
+        <CalendarDays size={15} color={C.verde} style={{ verticalAlign: '-2px', marginRight: 6 }}/>{largo}
+      </div>
+    </div>
+  )
+}
+
 // Letra caligráfica del flyer: se carga solo en esta página
 function useFuenteCaligrafica() {
   useEffect(() => {
@@ -390,7 +440,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const [canchas, setCanchas] = useState(cache?.canchas || [])
   const [reservas, setReservas] = useState(cache?.reservas || [])
   const [cargando, setCargando] = useState(!cache)
-  const dias = useMemo(() => proximosDias(7), [])
+  const dias = useMemo(() => proximosDias(30), []) // un mes hacia adelante (y "Otra fecha" para más)
+  const diasFlyer = useMemo(() => dias.slice(0, 7), [dias])
   const [fecha, setFecha] = useState(todayStr())
   const [canchaSel, setCanchaSel] = useState(null)
   const [fechaFlyer, setFechaFlyer] = useState(todayStr())
@@ -498,18 +549,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         <div style={{ fontFamily: FB, fontWeight: 800, color: C.verde, letterSpacing: '.2em', fontSize: '.85rem' }}>RESERVA EN SEGUNDOS</div>
         <h2 style={{ ...titulo, fontSize: '2.6rem', marginTop: 4 }}>Horarios disponibles</h2>
 
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '16px -18px 0', padding: '0 18px 4px', scrollbarWidth: 'none' }}>
-          {dias.map(d => {
-            const act = d.iso === fecha
-            return (
-              <button key={d.iso} type="button" onClick={() => setFecha(d.iso)}
-                style={{ flexShrink: 0, width: 64, padding: '9px 0', borderRadius: 14, border: `1.5px solid ${act ? C.verde : C.borde}`, background: act ? C.verde : C.card, color: act ? '#04100a' : C.texto, cursor: 'pointer', fontFamily: FB }}>
-                <div style={{ fontSize: '.72rem', fontWeight: 800, textTransform: 'uppercase' }}>{d.etiqueta}</div>
-                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.6rem', lineHeight: 1 }}>{d.num}</div>
-              </button>
-            )
-          })}
-        </div>
+        {/* Paso 1: el día — se puede reservar hasta un mes adelante, o cualquier fecha con "Otra fecha" */}
+        <SelectorDia dias={dias} fecha={fecha} onFecha={setFecha}/>
 
         {fotos?.mapa && canchas.length > 0 && (
           <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha}/>
@@ -595,7 +636,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           <h2 style={{ ...titulo, fontSize: '2.1rem', marginTop: 6 }}>Flyer de horarios disponibles</h2>
           <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>Escoge el día y descarga una imagen lista para historias con los horarios libres de cada cancha.</div>
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '14px -16px 0', padding: '0 16px 4px', scrollbarWidth: 'none' }}>
-            {dias.map(d => {
+            {diasFlyer.map(d => {
               const act = d.iso === fechaFlyer
               return (
                 <button key={d.iso} type="button" onClick={() => setFechaFlyer(d.iso)}
