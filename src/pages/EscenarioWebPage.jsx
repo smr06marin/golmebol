@@ -1,0 +1,405 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { MapPin, Clock, Download, ChevronRight, CalendarDays, Share2 } from 'lucide-react'
+import { FaWhatsapp } from 'react-icons/fa'
+import { supabase } from '../lib/supabase'
+import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, fmtMoney } from '../lib/escenarioHelpers'
+import { fmtHora12 } from '../lib/horaHelpers'
+import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
+
+// ── WEB DEL ESCENARIO (golmebol.com/elgol) ──────────────────────────────────
+// Página pública, pensada para el celular: liviana (sin librerías pesadas), con un balón que
+// rueda con el scroll y se patea con un toque, disponibilidad de canchas en vivo para reservar
+// y un botón que arma el flyer de "horarios disponibles" (1080×1920) para publicar en redes.
+// Los datos salen del escenario en Golmebol (nombre, horario, canchas, precios, WhatsApp) y la
+// ocupación de la función escenario_ocupacion (la misma de la página de reservas).
+
+const C = {
+  bg: '#07130c', bg2: '#0c1d13', card: '#10241a', borde: '#1d3a2a', verde: '#2bd46c', verde2: '#a7ff3a',
+  texto: '#f4fff7', texto2: '#b7cfc0', muted: '#7b9585', rojo: '#ff5a5a', ambar: '#ffc048',
+}
+const FD = "'Big Shoulders Display', 'Bebas Neue', Impact, sans-serif"
+const FB = "'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif"
+
+// Hora "17:00" ya pasada hoy (o de un día anterior): no se ofrece
+function horaPasada(fecha, hora) {
+  const hoy = fechaLocalStr()
+  if (fecha < hoy) return true
+  if (fecha > hoy) return false
+  const h = parseInt(hora, 10)
+  return new Date().getHours() >= h
+}
+
+function libresDelDia(escenario, canchas, reservas, fecha) {
+  const horas = getHours(escenario)
+  return canchas.map(c => ({
+    cancha: c,
+    horas: horas.filter(h => !horaPasada(fecha, h) && slotEstado(reservas, c.slug, fecha, h) === 'libre'),
+  }))
+}
+
+// ── Balón interactivo: rueda con el scroll, rebota en los bordes y se patea con un toque ──
+// Solo se anima mientras se mueve (requestAnimationFrame se apaga cuando queda quieto): no gasta batería.
+const TAM_BALON = 56
+function BalonInteractivo() {
+  const ref = useRef(null)
+  const st = useRef({ x: 0, y: 0, vx: 0, vy: 0, rot: 0, ultimoScroll: 0, raf: 0, w: 360, arrancar: null })
+
+  useEffect(() => {
+    const s = st.current
+    const medir = () => { s.w = window.innerWidth; if (s.x > s.w - TAM_BALON - 8) s.x = s.w - TAM_BALON - 8 }
+    s.w = window.innerWidth
+    s.x = s.w - TAM_BALON - 18
+    s.ultimoScroll = window.scrollY
+    const pintar = () => {
+      if (ref.current) ref.current.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${s.rot}deg)`
+    }
+    const paso = () => {
+      s.vy += 0.9 // gravedad (y = 0 es el piso; negativo es arriba)
+      s.y += s.vy
+      if (s.y > 0) { s.y = 0; s.vy = Math.abs(s.vy) > 2 ? -s.vy * 0.55 : 0 }
+      s.x += s.vx
+      if (s.x < 8) { s.x = 8; s.vx = -s.vx * 0.7 }
+      if (s.x > s.w - TAM_BALON - 8) { s.x = s.w - TAM_BALON - 8; s.vx = -s.vx * 0.7 }
+      s.vx *= 0.965
+      s.rot += s.vx * 3.2
+      pintar()
+      const moviendo = Math.abs(s.vx) > 0.15 || Math.abs(s.vy) > 0.15 || s.y < 0
+      s.raf = moviendo ? requestAnimationFrame(paso) : 0
+    }
+    s.arrancar = () => { if (!s.raf) s.raf = requestAnimationFrame(paso) }
+    const alScroll = () => {
+      const d = window.scrollY - s.ultimoScroll
+      s.ultimoScroll = window.scrollY
+      s.vx += Math.max(-6, Math.min(6, d * 0.12))
+      s.arrancar()
+    }
+    window.addEventListener('scroll', alScroll, { passive: true })
+    window.addEventListener('resize', medir)
+    pintar()
+    return () => {
+      window.removeEventListener('scroll', alScroll)
+      window.removeEventListener('resize', medir)
+      if (s.raf) cancelAnimationFrame(s.raf)
+      s.raf = 0
+    }
+  }, [])
+
+  function patear() {
+    const s = st.current
+    s.vy = -18 - Math.random() * 6
+    s.vx += (s.x > s.w / 2 ? -1 : 1) * (6 + Math.random() * 5)
+    s.arrancar?.()
+    try { navigator.vibrate?.(15) } catch { /* sin vibración */ }
+  }
+
+  return (
+    <button type="button" ref={ref} onClick={patear} aria-label="Patear el balón"
+      style={{ position: 'fixed', left: 0, bottom: 86, width: TAM_BALON, height: TAM_BALON, padding: 0, border: 'none', background: 'none', zIndex: 40, cursor: 'pointer', willChange: 'transform', filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.45))', touchAction: 'manipulation' }}>
+      <svg viewBox="0 0 100 100" width={TAM_BALON} height={TAM_BALON} aria-hidden="true">
+        <circle cx="50" cy="50" r="47" fill="#fff" stroke="#0b0b0b" strokeWidth="3"/>
+        <polygon points="50,30 66,42 60,61 40,61 34,42" fill="#111"/>
+        <path d="M50 30 L50 6 M66 42 L88 35 M60 61 L74 82 M40 61 L26 82 M34 42 L12 35" stroke="#111" strokeWidth="3" fill="none"/>
+        <path d="M50 6 L38 4 L22 12 L12 35 M50 6 L62 4 L78 12 L88 35 M88 35 L95 50 L90 66 L74 82 M74 82 L60 94 L40 94 L26 82 M26 82 L10 66 L5 50 L12 35" stroke="#111" strokeWidth="3" fill="none"/>
+      </svg>
+    </button>
+  )
+}
+
+// ── Flyer 1080×1920 de horarios disponibles (se dibuja en canvas: no pesa nada) ──
+async function crearFlyer({ escenario, libres, fecha, link }) {
+  try { await Promise.all([document.fonts.load(`900 80px ${FD}`), document.fonts.load(`800 40px ${FB}`)]) } catch { /* fuentes del sistema */ }
+  const W = 1080, H = 1920
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H
+  const g = cv.getContext('2d')
+  // fondo
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0b2416'); bg.addColorStop(.55, '#07130c'); bg.addColorStop(1, '#030805')
+  g.fillStyle = bg; g.fillRect(0, 0, W, H)
+  const halo = g.createRadialGradient(W * .8, 260, 20, W * .8, 260, 700); halo.addColorStop(0, 'rgba(43,212,108,.45)'); halo.addColorStop(1, 'rgba(43,212,108,0)')
+  g.fillStyle = halo; g.fillRect(0, 0, W, H)
+  // líneas de cancha
+  g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 6
+  g.beginPath(); g.arc(W / 2, H * .62, 260, 0, Math.PI * 2); g.stroke()
+  g.beginPath(); g.moveTo(0, H * .62); g.lineTo(W, H * .62); g.stroke()
+  // encabezado
+  g.fillStyle = C.verde2; g.font = `800 40px ${FB}`; g.textAlign = 'left'
+  g.fillText('COMPLEJO DEPORTIVO', 80, 170)
+  g.fillStyle = '#fff'; g.font = `900 190px ${FD}`
+  g.fillText('EL GOL', 72, 340)
+  g.fillStyle = C.verde; g.fillRect(80, 380, 140, 12)
+  g.fillStyle = '#fff'; g.font = `900 92px ${FD}`
+  g.fillText('HORARIOS', 80, 520)
+  g.fillStyle = C.verde2; g.fillText('DISPONIBLES', 80, 612)
+  const d = new Date(fecha + 'T12:00:00')
+  const fechaTxt = d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
+  g.fillStyle = C.texto2; g.font = `800 46px ${FB}`
+  g.fillText(fechaTxt.charAt(0).toUpperCase() + fechaTxt.slice(1), 80, 690)
+  // canchas y horas
+  let y = 790
+  const cols = 3, gap = 22, pillH = 96, pillW = Math.floor((W - 160 - gap * (cols - 1)) / cols)
+  libres.forEach(({ cancha, horas }) => {
+    if (y > H - 420) return
+    g.fillStyle = '#fff'; g.font = `900 64px ${FD}`
+    g.fillText((cancha.nombre || '').toUpperCase(), 80, y)
+    if (cancha.precio_hora) { g.fillStyle = C.muted; g.font = `700 38px ${FB}`; g.textAlign = 'right'; g.fillText(`${fmtMoney(cancha.precio_hora)} / hora`, W - 80, y); g.textAlign = 'left' }
+    y += 36
+    if (!horas.length) {
+      g.fillStyle = C.rojo; g.font = `800 44px ${FB}`; g.fillText('Sin horarios libres', 80, y + 58); y += 130
+      return
+    }
+    horas.forEach((h, i) => {
+      const cx = 80 + (i % cols) * (pillW + gap), cy = y + Math.floor(i / cols) * (pillH + gap)
+      g.fillStyle = 'rgba(43,212,108,.14)'; g.strokeStyle = C.verde; g.lineWidth = 4
+      const r = 22
+      g.beginPath(); g.moveTo(cx + r, cy); g.arcTo(cx + pillW, cy, cx + pillW, cy + pillH, r); g.arcTo(cx + pillW, cy + pillH, cx, cy + pillH, r); g.arcTo(cx, cy + pillH, cx, cy, r); g.arcTo(cx, cy, cx + pillW, cy, r); g.closePath()
+      g.fill(); g.stroke()
+      // El texto se achica si no cabe en la pastilla (cada celular tiene fuentes distintas)
+      const txt = fmtHora12(h)
+      let tam = 60
+      g.font = `900 ${tam}px ${FD}`
+      while (tam > 30 && g.measureText(txt).width > pillW - 28) { tam -= 2; g.font = `900 ${tam}px ${FD}` }
+      g.fillStyle = '#fff'; g.textAlign = 'center'
+      g.fillText(txt, cx + pillW / 2, cy + pillH / 2 + tam * .36); g.textAlign = 'left'
+    })
+    y += Math.ceil(horas.length / cols) * (pillH + gap) + 70
+  })
+  // pie
+  g.fillStyle = C.verde; g.fillRect(0, H - 250, W, 250)
+  g.fillStyle = '#04100a'; g.font = `900 70px ${FD}`; g.textAlign = 'center'
+  g.fillText('¡RESERVA YA!', W / 2, H - 160)
+  g.font = `800 42px ${FB}`
+  const wa = escenario?.whatsapp ? String(escenario.whatsapp).replace(/^57/, '') : ''
+  g.fillText([link, wa && `WhatsApp ${wa}`].filter(Boolean).join('  ·  '), W / 2, H - 92)
+  return await new Promise(res => cv.toBlob(res, 'image/png'))
+}
+
+export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol' }) {
+  const clave = 'web_escenario_' + escenarioId
+  const cache = leerCacheRapido(clave, 30 * 60 * 1000)
+  const [escenario, setEscenario] = useState(cache?.escenario || null)
+  const [canchas, setCanchas] = useState(cache?.canchas || [])
+  const [reservas, setReservas] = useState(cache?.reservas || [])
+  const [cargando, setCargando] = useState(!cache)
+  const dias = useMemo(() => proximosDias(7), [])
+  const [fecha, setFecha] = useState(todayStr())
+  const [canchaSel, setCanchaSel] = useState(null)
+  const [fechaFlyer, setFechaFlyer] = useState(todayStr())
+  const [haciendoFlyer, setHaciendoFlyer] = useState(false)
+  const [avisoFlyer, setAvisoFlyer] = useState('')
+  const dispoRef = useRef(null)
+
+  useEffect(() => {
+    let vivo = true
+    Promise.all([
+      supabase.from('escenarios').select('*').eq('id', escenarioId).maybeSingle(),
+      supabase.from('escenario_canchas').select('*').eq('escenario_id', escenarioId).eq('activa', true).order('orden'),
+      supabase.rpc('escenario_ocupacion', { p_escenario_id: escenarioId }),
+    ]).then(([{ data: e }, { data: cs }, { data: rs }]) => {
+      if (!vivo) return
+      if (e) setEscenario(e)
+      setCanchas(cs || []); setReservas(rs || []); setCargando(false)
+      if (e) guardarCacheRapido(clave, { escenario: e, canchas: cs || [], reservas: rs || [] })
+    }).catch(() => { if (vivo) setCargando(false) })
+    return () => { vivo = false }
+  }, [escenarioId, clave])
+
+  useEffect(() => {
+    const t = escenario?.name ? `${escenario.name} · Reservas` : 'Reservas'
+    document.title = t
+  }, [escenario?.name])
+
+  const cancha = canchaSel || canchas[0]?.slug || null
+  const horas = getHours(escenario)
+  const nombre = escenario?.name || 'Complejo Deportivo El Gol'
+  const abre = fmtHora12(horas[0]), cierra = fmtHora12(String((parseInt(horas[horas.length - 1], 10) + 1) % 24).padStart(2, '0') + ':00')
+  const wa = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent('Hola, quiero reservar una cancha en ' + nombre)}` : null
+  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre + ' ' + (escenario?.city || 'Armenia') + ' Quindío')}`
+  const link = `golmebol.com/${slugWeb}`
+  const libresHoy = useMemo(() => libresDelDia(escenario, canchas, reservas, todayStr()).reduce((n, x) => n + x.horas.length, 0), [escenario, canchas, reservas])
+
+  async function descargarFlyer() {
+    if (!escenario || haciendoFlyer) return
+    setHaciendoFlyer(true); setAvisoFlyer('')
+    try {
+      const blob = await crearFlyer({ escenario, libres: libresDelDia(escenario, canchas, reservas, fechaFlyer), fecha: fechaFlyer, link })
+      if (!blob) throw new Error('sin imagen')
+      const nombreArchivo = `horarios-el-gol-${fechaFlyer}.png`
+      const archivo = new File([blob], nombreArchivo, { type: 'image/png' })
+      if (navigator.canShare?.({ files: [archivo] })) {
+        await navigator.share({ files: [archivo], title: 'Horarios disponibles', text: `Horarios disponibles en ${nombre}. Reserva en ${link}` })
+      } else {
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a'); a.href = url; a.download = nombreArchivo; document.body.appendChild(a); a.click(); a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 4000)
+      }
+      setAvisoFlyer('¡Listo! Ya puedes publicarlo en tus historias.')
+    } catch (err) {
+      if (err?.name !== 'AbortError') setAvisoFlyer('No se pudo crear el flyer. Intenta otra vez.')
+    } finally { setHaciendoFlyer(false) }
+  }
+
+  const titulo = { fontFamily: FD, fontWeight: 900, textTransform: 'uppercase', lineHeight: .95, margin: 0 }
+  const sec = { padding: '34px 18px 6px', maxWidth: 560, margin: '0 auto' }
+
+  return (
+    <div style={{ minHeight: '100vh', background: C.bg, color: C.texto, fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'hidden', paddingBottom: 110 }}>
+      <style>{`
+        @keyframes gmWebSube { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
+        @keyframes gmWebLatido { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,108,.55) } 50% { box-shadow: 0 0 0 10px rgba(43,212,108,0) } }
+        .gmw-sube { animation: gmWebSube .6s ease both }
+        .gmw-hora:active { transform: scale(.96) }
+      `}</style>
+
+      {/* ── Portada ── */}
+      <header style={{ position: 'relative', minHeight: '86vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '0 18px 34px', overflow: 'hidden' }}>
+        {escenario?.imagen_fondo_url && <img src={escenario.imagen_fondo_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .55 }} loading="eager"/>}
+        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, rgba(7,19,12,.2) 0%, rgba(7,19,12,.55) 45%, ${C.bg} 96%)` }}/>
+        <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(120deg, rgba(167,255,58,.04) 0 2px, transparent 2px 22px)' }}/>
+        <div className="gmw-sube" style={{ position: 'relative', maxWidth: 560, margin: '0 auto', width: '100%' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(43,212,108,.16)', border: `1px solid ${C.verde}`, color: C.verde2, borderRadius: 999, padding: '6px 12px', fontFamily: FB, fontWeight: 800, letterSpacing: '.08em', fontSize: '.85rem' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.verde, animation: 'gmWebLatido 1.8s infinite' }}/>
+            {libresHoy > 0 ? `${libresHoy} HORARIOS LIBRES HOY` : 'RESERVA PARA OTRO DÍA'}
+          </div>
+          <div style={{ fontFamily: FB, fontWeight: 800, letterSpacing: '.24em', color: C.texto2, marginTop: 18, fontSize: '.95rem' }}>COMPLEJO DEPORTIVO</div>
+          <h1 style={{ ...titulo, fontSize: 'clamp(4.4rem, 26vw, 7.5rem)', marginTop: 2 }}>EL <span style={{ color: C.verde2 }}>GOL</span></h1>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', marginTop: 14, color: C.texto2, fontSize: '.95rem', fontWeight: 600 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clock size={16} color={C.verde}/> Todos los días · {abre} – {cierra}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><MapPin size={16} color={C.verde}/> {escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'}, Quindío</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 22 }}>
+            <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              style={{ height: 56, borderRadius: 16, border: 'none', background: C.verde, color: '#04100a', fontFamily: FD, fontWeight: 900, fontSize: '1.45rem', textTransform: 'uppercase', cursor: 'pointer' }}>Reservar</button>
+            <a href="#flyer" style={{ height: 56, borderRadius: 16, border: `1.5px solid ${C.verde}`, color: C.texto, fontFamily: FD, fontWeight: 900, fontSize: '1.25rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, textDecoration: 'none' }}><Download size={20}/> Flyer</a>
+          </div>
+        </div>
+      </header>
+
+      {/* ── Disponibilidad ── */}
+      <section ref={dispoRef} style={sec}>
+        <div style={{ fontFamily: FB, fontWeight: 800, color: C.verde, letterSpacing: '.2em', fontSize: '.85rem' }}>RESERVA EN SEGUNDOS</div>
+        <h2 style={{ ...titulo, fontSize: '2.6rem', marginTop: 4 }}>Horarios disponibles</h2>
+
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '16px -18px 0', padding: '0 18px 4px', scrollbarWidth: 'none' }}>
+          {dias.map(d => {
+            const act = d.iso === fecha
+            return (
+              <button key={d.iso} type="button" onClick={() => setFecha(d.iso)}
+                style={{ flexShrink: 0, width: 64, padding: '9px 0', borderRadius: 14, border: `1.5px solid ${act ? C.verde : C.borde}`, background: act ? C.verde : C.card, color: act ? '#04100a' : C.texto, cursor: 'pointer', fontFamily: FB }}>
+                <div style={{ fontSize: '.72rem', fontWeight: 800, textTransform: 'uppercase' }}>{d.etiqueta}</div>
+                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.6rem', lineHeight: 1 }}>{d.num}</div>
+              </button>
+            )
+          })}
+        </div>
+
+        {canchas.length > 1 && (
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${canchas.length}, 1fr)`, gap: 6, marginTop: 14, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
+            {canchas.map(c => {
+              const act = c.slug === cancha
+              return (
+                <button key={c.slug} type="button" onClick={() => setCanchaSel(c.slug)}
+                  style={{ height: 46, borderRadius: 10, border: 'none', cursor: 'pointer', background: act ? C.verde : 'transparent', color: act ? '#04100a' : C.texto2, fontFamily: FD, fontWeight: 900, fontSize: '1.15rem', textTransform: 'uppercase' }}>{c.nombre}</button>
+              )
+            })}
+          </div>
+        )}
+
+        {cargando && !escenario ? (
+          <div style={{ marginTop: 18, color: C.muted, textAlign: 'center' }}>Cargando horarios…</div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 14 }}>
+            {horas.map(h => {
+              const pasada = horaPasada(fecha, h)
+              const estado = pasada ? 'pasada' : slotEstado(reservas, cancha, fecha, h)
+              const libre = estado === 'libre'
+              const etiqueta = libre ? 'Libre' : estado === 'pendiente' ? 'Apartado' : estado === 'pasada' ? 'Ya pasó' : 'Ocupado'
+              const contenido = (
+                <>
+                  <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.45rem', lineHeight: 1 }}>{fmtHora12(h)}</div>
+                  <div style={{ fontSize: '.72rem', fontWeight: 800, marginTop: 4, color: libre ? C.verde2 : estado === 'pendiente' ? C.ambar : C.muted }}>{etiqueta}</div>
+                </>
+              )
+              const base = { borderRadius: 14, padding: '12px 4px', textAlign: 'center', border: `1.5px solid ${libre ? C.verde : C.borde}`, background: libre ? 'rgba(43,212,108,.10)' : C.bg2, color: libre ? C.texto : C.muted, opacity: libre ? 1 : .6, textDecoration: 'none', display: 'block', transition: 'transform .12s' }
+              return libre
+                ? <Link key={h} className="gmw-hora" to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(cancha || '')}&fecha=${fecha}&hora=${encodeURIComponent(h)}`} style={base}>{contenido}</Link>
+                : <div key={h} style={base}>{contenido}</div>
+            })}
+          </div>
+        )}
+        <div style={{ marginTop: 10, color: C.muted, fontSize: '.82rem' }}>Toca un horario libre para reservarlo. Se confirma por WhatsApp con la cancha.</div>
+      </section>
+
+      {/* ── Canchas ── */}
+      <section style={sec}>
+        <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Nuestras canchas</h2>
+        <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+          {canchas.map(c => (
+            <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
+              style={{ display: 'flex', alignItems: 'center', gap: 14, background: `linear-gradient(120deg, ${C.card}, ${C.bg2})`, border: `1px solid ${C.borde}`, borderRadius: 18, padding: '16px 16px', color: C.texto, cursor: 'pointer', textAlign: 'left' }}>
+              <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{(c.nombre || '').replace(/\D/g, '') || '⚽'}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', lineHeight: 1 }}>{c.nombre}</div>
+                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>Sintética · {fmtMoney(c.precio_hora)} la hora</div>
+              </div>
+              <ChevronRight size={22} color={C.verde}/>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Flyer para redes ── */}
+      <section id="flyer" style={sec}>
+        <div style={{ background: `radial-gradient(120% 90% at 100% 0%, rgba(167,255,58,.18), transparent 60%), ${C.card}`, border: `1px solid ${C.borde}`, borderRadius: 22, padding: '20px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: C.verde2, fontFamily: FB, fontWeight: 800, letterSpacing: '.16em', fontSize: '.82rem' }}><Share2 size={16}/> PARA TUS REDES</div>
+          <h2 style={{ ...titulo, fontSize: '2.1rem', marginTop: 6 }}>Flyer de horarios disponibles</h2>
+          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>Escoge el día y descarga una imagen lista para historias con los horarios libres de cada cancha.</div>
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '14px -16px 0', padding: '0 16px 4px', scrollbarWidth: 'none' }}>
+            {dias.map(d => {
+              const act = d.iso === fechaFlyer
+              return (
+                <button key={d.iso} type="button" onClick={() => setFechaFlyer(d.iso)}
+                  style={{ flexShrink: 0, padding: '8px 12px', borderRadius: 999, border: `1.5px solid ${act ? C.verde2 : C.borde}`, background: act ? C.verde2 : 'transparent', color: act ? '#04100a' : C.texto, fontFamily: FB, fontWeight: 800, fontSize: '.9rem', cursor: 'pointer' }}>
+                  <CalendarDays size={13} style={{ verticalAlign: '-2px', marginRight: 4 }}/>{d.etiqueta} {d.num}
+                </button>
+              )
+            })}
+          </div>
+          <button type="button" onClick={descargarFlyer} disabled={haciendoFlyer || !escenario}
+            style={{ marginTop: 14, width: '100%', height: 56, borderRadius: 16, border: 'none', background: C.verde2, color: '#04100a', fontFamily: FD, fontWeight: 900, fontSize: '1.35rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', opacity: haciendoFlyer ? .6 : 1 }}>
+            <Download size={22}/> {haciendoFlyer ? 'Creando…' : 'Descargar flyer'}
+          </button>
+          {avisoFlyer && <div style={{ marginTop: 10, fontSize: '.88rem', fontWeight: 700, color: avisoFlyer.startsWith('¡') ? C.verde2 : C.rojo }}>{avisoFlyer}</div>}
+        </div>
+      </section>
+
+      {/* ── Ubicación y contacto ── */}
+      <section style={sec}>
+        <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Encuéntranos</h2>
+        <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+          <a href={mapa} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 16, padding: '14px 16px', color: C.texto, textDecoration: 'none' }}>
+            <MapPin size={22} color={C.verde}/><div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>Cómo llegar</div><div style={{ color: C.muted, fontSize: '.85rem' }}>Abrir en Google Maps</div></div><ChevronRight size={20} color={C.muted}/>
+          </a>
+          {wa && (
+            <a href={wa} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 16, padding: '14px 16px', color: C.texto, textDecoration: 'none' }}>
+              <FaWhatsapp size={22} color="#25d366"/><div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>Escríbele a la cancha</div><div style={{ color: C.muted, fontSize: '.85rem' }}>WhatsApp del Complejo Deportivo El Gol</div></div><ChevronRight size={20} color={C.muted}/>
+            </a>
+          )}
+        </div>
+      </section>
+
+      <footer style={{ textAlign: 'center', color: C.muted, fontSize: '.8rem', marginTop: 34 }}>
+        Reservas y torneos con <Link to="/" style={{ color: C.verde2, fontWeight: 800, textDecoration: 'none' }}>GOLMEBOL</Link>
+      </footer>
+
+      {/* Barra fija: reservar siempre a la mano */}
+      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, padding: '10px 14px calc(10px + env(safe-area-inset-bottom))', background: 'linear-gradient(180deg, rgba(7,19,12,0), rgba(7,19,12,.95) 35%)' }}>
+        <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
+          style={{ width: '100%', maxWidth: 560, margin: '0 auto', display: 'block', height: 56, borderRadius: 16, border: 'none', background: C.verde, color: '#04100a', fontFamily: FD, fontWeight: 900, fontSize: '1.4rem', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 10px 30px rgba(43,212,108,.35)' }}>
+          Reservar cancha
+        </button>
+      </div>
+
+      <BalonInteractivo/>
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { Building2, MapPin, ChevronRight, X } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa'
 import { supabase } from '../lib/supabase'
@@ -22,13 +22,16 @@ const lbl = { fontSize:'.72rem', fontWeight:'700', color:S.muted, display:'block
 
 export default function ReservarEscenarioPage() {
   const { escenarioId } = useParams()
+  // Desde la web del escenario (ej. golmebol.com/elgol) se llega con la cancha, el día y la hora ya escogidos
+  const [searchParams] = useSearchParams()
+  const horaInicialRef = useRef(searchParams.get('hora') || null)
   const [escenario, setEscenario] = useState(null)
   const [canchas,   setCanchas]   = useState([])
   const [reservas,  setReservas]  = useState([])
   const [loading,   setLoading]   = useState(true)
   const [notFound,  setNotFound]  = useState(false)
-  const [cancha,    setCancha]    = useState(null)
-  const [fecha,     setFecha]     = useState(todayStr())
+  const [cancha,    setCancha]    = useState(() => searchParams.get('cancha') || null)
+  const [fecha,     setFecha]     = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get('fecha') || '') ? searchParams.get('fecha') : todayStr())
   const [horaSel,   setHoraSel]   = useState(null)
   const [modalSlot, setModalSlot] = useState(null)
   const [infoSlot,  setInfoSlot]  = useState(null) // { hora, reservas: [...] } — al tocar un horario ya tomado
@@ -46,7 +49,11 @@ export default function ReservarEscenarioPage() {
   const [estadoEnvio, setEstadoEnvio] = useState('idle') // idle | esperando | ok | timeout | ocupado
 
   useEffect(() => { fetchTodo() }, [escenarioId])
-  useEffect(() => { setHoraSel(null); setHorasSel(1) }, [fecha, cancha])
+  useEffect(() => {
+    // La primera vez se respeta la hora que venía escogida desde la web del escenario
+    if (horaInicialRef.current) { setHoraSel(horaInicialRef.current); horaInicialRef.current = null } else setHoraSel(null)
+    setHorasSel(1)
+  }, [fecha, cancha])
 
   async function fetchTodo() {
     // Lo último que se vio de este escenario se pinta DE INMEDIATO (horarios incluidos) y lo nuevo llega detrás.

@@ -59,6 +59,7 @@ const DeudoresTarjetasLinkPage = lazy(() => import('./pages/DeudoresTarjetasLink
 const FinanzasEquiposLinkPage = lazy(() => import('./pages/FinanzasEquiposLinkPage'))
 const EnVivoControlLinkPage   = lazy(() => import('./pages/EnVivoControlLinkPage'))
 const OverlayEnVivoPage        = lazy(() => import('./pages/OverlayEnVivoPage'))
+const CamaraMarcadorPage       = lazy(() => import('./pages/CamaraMarcadorPage'))
 const TestTarjetas            = lazy(() => import('./pages/TestTarjetas')) // TEMPORAL
 const ArbitroHomePage         = lazy(() => import('./pages/ArbitroHomePage'))
 const ArbitroLiderPage        = lazy(() => import('./pages/ArbitroLiderPage'))
@@ -99,6 +100,7 @@ const EscenarioReportesPage       = lazy(() => import('./pages/EscenarioReportes
 const EscenarioActividadPage      = lazy(() => import('./pages/EscenarioActividadPage'))
 const EscenarioConfigPage         = lazy(() => import('./pages/EscenarioConfigPage'))
 const ReservarEscenarioPage       = lazy(() => import('./pages/ReservarEscenarioPage'))
+const EscenarioWebPage           = lazy(() => import('./pages/EscenarioWebPage'))
 const EscenariosPublicoPage       = lazy(() => import('./pages/EscenariosPublicoPage'))
 const PedirEscenarioPage          = lazy(() => import('./pages/PedirEscenarioPage'))
 
@@ -568,12 +570,16 @@ export default function App() {
           <Route path="/en-vivo-control/:token" element={<EnVivoControlLinkPage/>}/>
           {/* Overlay transparente para OBS (Fuente de navegador): solo los gráficos de la transmisión */}
           <Route path="/overlay/:streamId" element={<OverlayEnVivoPage/>}/>
+          {/* Cámara del celular + marcador encima, para transmitir en TikTok compartiendo pantalla (sin clave) */}
+          <Route path="/camara/:streamId" element={<CamaraMarcadorPage/>}/>
           {/* Listado público de escenarios (antes la landing solo llevaba al
               primer escenario que trajera la consulta, así que con más de
               uno creado los demás no se veían) */}
           <Route path="/escenarios" element={<EscenariosPublicoPage/>}/>
           {/* Reserva pública de cancha — sin login */}
           <Route path="/reservar/:escenarioId" element={<ReservarEscenarioPage/>}/>
+          {/* Web pública del Complejo Deportivo El Gol (reservas, horarios y flyer para redes) */}
+          <Route path="/elgol" element={<EscenarioWebPage escenarioId="9ef33892-9997-4830-94fc-49f2d246dd75" slugWeb="elgol"/>}/>
           <Route path="/pedir/:escenarioId" element={<PedirEscenarioPage/>}/>
 
           {/* Equipo detalle — accesible por admin Y jugador */}

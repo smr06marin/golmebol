@@ -4,7 +4,7 @@ import { CalendarX2 } from 'lucide-react'
 // Mientras esté en true, TODOS los links públicos de las canchas (/reservar/... y /pedir/...)
 // muestran "vencido": no se ven horarios ni precios y no se puede reservar ni pedir nada.
 // Para volver a habilitarlos, cambiar a false y subir el cambio.
-export const LINKS_RESERVA_VENCIDOS = true
+export const LINKS_RESERVA_VENCIDOS = false
 
 export default function LinkReservasVencido({ nombre }) {
   return (
