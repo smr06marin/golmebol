@@ -106,74 +106,173 @@ function BalonInteractivo() {
   )
 }
 
-// ── Flyer 1080×1920 de horarios disponibles (se dibuja en canvas: no pesa nada) ──
-async function crearFlyer({ escenario, libres, fecha, link }) {
-  try { await Promise.all([document.fonts.load(`900 80px ${FD}`), document.fonts.load(`800 40px ${FB}`)]) } catch { /* fuentes del sistema */ }
-  const W = 1080, H = 1920
+// ── Flyer 1080×1920 de "Disponibilidad" (se dibuja en canvas: no pesa nada) ──
+// Estilo estadio de noche: logo arriba, "Disponibilidad" en letra caligráfica, una tarjeta por cancha
+// con las horas libres, y el teléfono para reservar bien grande. Limpio, sin saturar.
+const FS = "'Kaushan Script', 'Brush Script MT', cursive"
+const WA_PATH = 'M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z' // ícono de WhatsApp (Font Awesome, caja 448×512)
+
+function cargarImagen(src) {
+  return new Promise(res => {
+    if (!src) return res(null)
+    const im = new Image()
+    im.onload = () => res(im); im.onerror = () => res(null)
+    im.src = src
+  })
+}
+
+function redondo(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath()
+}
+
+function nombreModalidad(c) {
+  const n = String(c?.nombre || '').match(/\d+/)
+  return n ? `Fútbol ${n[0]}` : (c?.nombre || 'Cancha')
+}
+
+function horaBonita(h) {
+  return fmtHora12(h).replace('AM', 'a.m.').replace('PM', 'p.m.')
+}
+
+function telefonoBonito(wa) {
+  const d = String(wa || '').replace(/\D/g, '').replace(/^57(?=\d{10}$)/, '')
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : d
+}
+
+async function crearFlyer({ escenario, libres, fecha, link, logoUrl }) {
+  try { await Promise.all([document.fonts.load(`900 80px ${FD}`), document.fonts.load(`800 40px ${FB}`), document.fonts.load(`140px ${FS}`)]) } catch { /* fuentes del sistema */ }
+  const logo = await cargarImagen(logoUrl)
+  const W = 1080, H = 1920, M = 60
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H
   const g = cv.getContext('2d')
-  // fondo
-  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0b2416'); bg.addColorStop(.55, '#07130c'); bg.addColorStop(1, '#030805')
-  g.fillStyle = bg; g.fillRect(0, 0, W, H)
-  const halo = g.createRadialGradient(W * .8, 260, 20, W * .8, 260, 700); halo.addColorStop(0, 'rgba(43,212,108,.45)'); halo.addColorStop(1, 'rgba(43,212,108,0)')
+
+  // Fondo: noche arriba, gramilla abajo con franjas de corte
+  const cielo = g.createLinearGradient(0, 0, 0, H)
+  cielo.addColorStop(0, '#050b1a'); cielo.addColorStop(.38, '#07210f'); cielo.addColorStop(1, '#0d4a1f')
+  g.fillStyle = cielo; g.fillRect(0, 0, W, H)
+  for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,255,.025)' : 'rgba(0,0,0,.05)'; g.fillRect(0, 700 + i * 110, W, 110) }
+  // Reflectores
+  ;[[90, 70], [W - 90, 70]].forEach(([x, y]) => {
+    const r = g.createRadialGradient(x, y, 4, x, y, 520); r.addColorStop(0, 'rgba(235,245,255,.75)'); r.addColorStop(.12, 'rgba(150,200,255,.25)'); r.addColorStop(1, 'rgba(150,200,255,0)')
+    g.fillStyle = r; g.fillRect(0, 0, W, H)
+  })
+  const halo = g.createRadialGradient(W / 2, 980, 40, W / 2, 980, 760); halo.addColorStop(0, 'rgba(43,212,108,.22)'); halo.addColorStop(1, 'rgba(43,212,108,0)')
   g.fillStyle = halo; g.fillRect(0, 0, W, H)
-  // líneas de cancha
-  g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 6
-  g.beginPath(); g.arc(W / 2, H * .62, 260, 0, Math.PI * 2); g.stroke()
-  g.beginPath(); g.moveTo(0, H * .62); g.lineTo(W, H * .62); g.stroke()
-  // encabezado
-  g.fillStyle = C.verde2; g.font = `800 40px ${FB}`; g.textAlign = 'left'
-  g.fillText('COMPLEJO DEPORTIVO', 80, 170)
-  g.fillStyle = '#fff'; g.font = `900 190px ${FD}`
-  g.fillText('EL GOL', 72, 340)
-  g.fillStyle = C.verde; g.fillRect(80, 380, 140, 12)
-  g.fillStyle = '#fff'; g.font = `900 92px ${FD}`
-  g.fillText('HORARIOS', 80, 520)
-  g.fillStyle = C.verde2; g.fillText('DISPONIBLES', 80, 612)
+  // Línea de medio campo, muy suave
+  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 5
+  g.beginPath(); g.arc(W / 2, 1180, 250, 0, Math.PI * 2); g.stroke()
+
+  // Logo
+  let y = 70
+  if (logo) {
+    const lw = 430, lh = lw * logo.height / logo.width
+    g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30; g.shadowOffsetY = 10
+    g.drawImage(logo, (W - lw) / 2, y, lw, lh); g.restore()
+    y += lh + 30
+  } else {
+    g.fillStyle = '#fff'; g.font = `900 150px ${FD}`; g.textAlign = 'center'; g.fillText('EL GOL', W / 2, y + 140); y += 180
+  }
+
+  // Título caligráfico
+  g.textAlign = 'center'
+  g.save(); g.shadowColor = 'rgba(167,255,58,.45)'; g.shadowBlur = 24
+  g.fillStyle = '#ffffff'; g.font = `150px ${FS}`
+  g.fillText('Disponibilidad', W / 2, y + 130); g.restore()
+  y += 170
+  // Franja "PARA HOY" / día
+  const hoy = todayStr()
+  const man = fechaLocalStr(new Date(new Date(hoy + 'T12:00:00').getTime() + 864e5))
   const d = new Date(fecha + 'T12:00:00')
-  const fechaTxt = d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
-  g.fillStyle = C.texto2; g.font = `800 46px ${FB}`
-  g.fillText(fechaTxt.charAt(0).toUpperCase() + fechaTxt.slice(1), 80, 690)
-  // canchas y horas
-  let y = 790
-  const cols = 3, gap = 22, pillH = 96, pillW = Math.floor((W - 160 - gap * (cols - 1)) / cols)
-  libres.forEach(({ cancha, horas }) => {
-    if (y > H - 420) return
-    g.fillStyle = '#fff'; g.font = `900 64px ${FD}`
-    g.fillText((cancha.nombre || '').toUpperCase(), 80, y)
-    if (cancha.precio_hora) { g.fillStyle = C.muted; g.font = `700 38px ${FB}`; g.textAlign = 'right'; g.fillText(`${fmtMoney(cancha.precio_hora)} / hora`, W - 80, y); g.textAlign = 'left' }
-    y += 36
+  const diaTxt = fecha === hoy ? 'PARA HOY' : fecha === man ? 'PARA MAÑANA' : d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', '').toUpperCase()
+  g.font = `900 64px ${FD}`
+  const tw = g.measureText(diaTxt).width + 90
+  g.save(); g.translate(W / 2, y + 20); g.rotate(-0.025)
+  g.fillStyle = C.verde2; redondo(g, -tw / 2, -46, tw, 92, 14); g.fill()
+  g.fillStyle = '#06120b'; g.fillText(diaTxt, 0, 24); g.restore()
+  y += 120
+
+  // Tarjetas por cancha
+  const cols = Math.min(2, Math.max(1, libres.length))
+  const gap = 34, cw = (W - M * 2 - gap * (cols - 1)) / cols
+  const telY = H - 330
+  const maxFilas = Math.max(1, ...libres.map(x => x.horas.length))
+  const altoDisp = telY - 60 - y
+  const filaH = Math.min(96, Math.floor((altoDisp - 150) / maxFilas))
+  const cardH = 150 + maxFilas * filaH
+  libres.slice(0, 4).forEach(({ cancha, horas }, idx) => {
+    const cx = M + (idx % cols) * (cw + gap), cy = y + Math.floor(idx / cols) * (cardH + 30)
+    if (cy + cardH > telY - 20) return
+    g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 34
+    g.fillStyle = 'rgba(4,14,9,.86)'; redondo(g, cx, cy, cw, cardH, 30); g.fill(); g.restore()
+    g.strokeStyle = 'rgba(167,255,58,.75)'; g.lineWidth = 3; redondo(g, cx, cy, cw, cardH, 30); g.stroke()
+    // encabezado
+    g.textAlign = 'left'
+    g.fillStyle = '#fff'; g.font = `82px ${FS}`
+    g.fillText(nombreModalidad(cancha), cx + 32, cy + 96)
+    g.fillStyle = C.verde2; g.fillRect(cx + 34, cy + 118, 90, 5)
     if (!horas.length) {
-      g.fillStyle = C.rojo; g.font = `800 44px ${FB}`; g.fillText('Sin horarios libres', 80, y + 58); y += 130
+      g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `800 40px ${FB}`; g.fillText('Sin horarios libres', cx + 34, cy + 200)
       return
     }
     horas.forEach((h, i) => {
-      const cx = 80 + (i % cols) * (pillW + gap), cy = y + Math.floor(i / cols) * (pillH + gap)
-      g.fillStyle = 'rgba(43,212,108,.14)'; g.strokeStyle = C.verde; g.lineWidth = 4
-      const r = 22
-      g.beginPath(); g.moveTo(cx + r, cy); g.arcTo(cx + pillW, cy, cx + pillW, cy + pillH, r); g.arcTo(cx + pillW, cy + pillH, cx, cy + pillH, r); g.arcTo(cx, cy + pillH, cx, cy, r); g.arcTo(cx, cy, cx + pillW, cy, r); g.closePath()
-      g.fill(); g.stroke()
-      // El texto se achica si no cabe en la pastilla (cada celular tiene fuentes distintas)
-      const txt = fmtHora12(h)
-      let tam = 60
-      g.font = `900 ${tam}px ${FD}`
-      while (tam > 30 && g.measureText(txt).width > pillW - 28) { tam -= 2; g.font = `900 ${tam}px ${FD}` }
-      g.fillStyle = '#fff'; g.textAlign = 'center'
-      g.fillText(txt, cx + pillW / 2, cy + pillH / 2 + tam * .36); g.textAlign = 'left'
+      const ry = cy + 140 + i * filaH, rh = filaH - 14
+      g.fillStyle = 'rgba(255,255,255,.06)'; redondo(g, cx + 22, ry, cw - 44, rh, rh / 2); g.fill()
+      // reloj
+      const rr = rh * .34, rx = cx + 22 + rh / 2, rcy = ry + rh / 2
+      g.strokeStyle = C.verde2; g.lineWidth = 4; g.beginPath(); g.arc(rx, rcy, rr, 0, Math.PI * 2); g.stroke()
+      g.beginPath(); g.moveTo(rx, rcy); g.lineTo(rx, rcy - rr * .62); g.moveTo(rx, rcy); g.lineTo(rx + rr * .5, rcy); g.stroke()
+      // hora
+      g.fillStyle = '#fff'; g.font = `800 ${Math.round(rh * .52)}px ${FB}`
+      g.fillText(horaBonita(h), rx + rr + 22, rcy + rh * .18)
+      // LIBRE
+      g.font = `900 ${Math.round(rh * .42)}px ${FD}`
+      const lw = g.measureText('LIBRE').width + 34, lx = cx + cw - 30 - lw
+      g.fillStyle = C.verde2; redondo(g, lx, ry + rh * .18, lw, rh * .64, rh * .32); g.fill()
+      g.fillStyle = '#06120b'; g.textAlign = 'center'; g.fillText('LIBRE', lx + lw / 2, ry + rh * .65); g.textAlign = 'left'
     })
-    y += Math.ceil(horas.length / cols) * (pillH + gap) + 70
   })
-  // pie
-  g.fillStyle = C.verde; g.fillRect(0, H - 250, W, 250)
-  g.fillStyle = '#04100a'; g.font = `900 70px ${FD}`; g.textAlign = 'center'
-  g.fillText('¡RESERVA YA!', W / 2, H - 160)
-  g.font = `800 42px ${FB}`
-  const wa = escenario?.whatsapp ? String(escenario.whatsapp).replace(/^57/, '') : ''
-  g.fillText([link, wa && `WhatsApp ${wa}`].filter(Boolean).join('  ·  '), W / 2, H - 92)
+
+  // Teléfono para reservar
+  const tel = telefonoBonito(escenario?.whatsapp)
+  g.textAlign = 'center'
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `800 34px ${FB}`
+  g.fillText('RESERVA AL WHATSAPP', W / 2, telY + 6)
+  if (tel) {
+    const ph = 124, pw = W - M * 2, px = M, py = telY + 30
+    g.save(); g.shadowColor = 'rgba(37,211,102,.45)'; g.shadowBlur = 30
+    g.fillStyle = '#ffffff'; redondo(g, px, py, pw, ph, ph / 2); g.fill(); g.restore()
+    // ícono WhatsApp (círculo verde con auricular)
+    const ix = px + ph / 2 + 4, iy = py + ph / 2
+    g.fillStyle = '#25d366'; g.beginPath(); g.arc(ix, iy, 44, 0, Math.PI * 2); g.fill()
+    try {
+      const esc = 56 / 448
+      g.save(); g.translate(ix - 28, iy - 32); g.scale(esc, esc)
+      g.fillStyle = '#fff'; g.fill(new Path2D(WA_PATH)); g.restore()
+    } catch { /* navegador sin Path2D: queda el círculo verde */ }
+    g.fillStyle = '#06120b'; g.font = `900 84px ${FD}`
+    g.fillText(tel, W / 2 + 40, py + ph / 2 + 30)
+  }
+  // Pie
+  g.fillStyle = '#ffffff'; g.font = `800 36px ${FB}`
+  g.fillText(`También reservas en ${link}`, W / 2, H - 112)
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `700 30px ${FB}`
+  g.fillText(`${escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'}, Quindío`, W / 2, H - 64)
   return await new Promise(res => cv.toBlob(res, 'image/png'))
 }
 
-export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol' }) {
+// Letra caligráfica del flyer: se carga solo en esta página
+function useFuenteCaligrafica() {
+  useEffect(() => {
+    if (document.getElementById('gm-fuente-kaushan')) return
+    const l = document.createElement('link')
+    l.id = 'gm-fuente-kaushan'; l.rel = 'stylesheet'
+    l.href = 'https://fonts.googleapis.com/css2?family=Kaushan+Script&display=swap'
+    document.head.appendChild(l)
+  }, [])
+}
+
+export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoUrl = null }) {
+  useFuenteCaligrafica()
   const clave = 'web_escenario_' + escenarioId
   const cache = leerCacheRapido(clave, 30 * 60 * 1000)
   const [escenario, setEscenario] = useState(cache?.escenario || null)
@@ -221,7 +320,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol' }) {
     if (!escenario || haciendoFlyer) return
     setHaciendoFlyer(true); setAvisoFlyer('')
     try {
-      const blob = await crearFlyer({ escenario, libres: libresDelDia(escenario, canchas, reservas, fechaFlyer), fecha: fechaFlyer, link })
+      const blob = await crearFlyer({ escenario, libres: libresDelDia(escenario, canchas, reservas, fechaFlyer), fecha: fechaFlyer, link, logoUrl })
       if (!blob) throw new Error('sin imagen')
       const nombreArchivo = `horarios-el-gol-${fechaFlyer}.png`
       const archivo = new File([blob], nombreArchivo, { type: 'image/png' })
@@ -260,8 +359,14 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol' }) {
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.verde, animation: 'gmWebLatido 1.8s infinite' }}/>
             {libresHoy > 0 ? `${libresHoy} HORARIOS LIBRES HOY` : 'RESERVA PARA OTRO DÍA'}
           </div>
-          <div style={{ fontFamily: FB, fontWeight: 800, letterSpacing: '.24em', color: C.texto2, marginTop: 18, fontSize: '.95rem' }}>COMPLEJO DEPORTIVO</div>
-          <h1 style={{ ...titulo, fontSize: 'clamp(4.4rem, 26vw, 7.5rem)', marginTop: 2 }}>EL <span style={{ color: C.verde2 }}>GOL</span></h1>
+          {logoUrl ? (
+            <h1 style={{ margin: '18px 0 0' }}><img src={logoUrl} alt={nombre} width="260" style={{ display: 'block', width: 'min(260px, 70vw)', height: 'auto', filter: 'drop-shadow(0 12px 28px rgba(0,0,0,.6))' }}/></h1>
+          ) : (
+            <>
+              <div style={{ fontFamily: FB, fontWeight: 800, letterSpacing: '.24em', color: C.texto2, marginTop: 18, fontSize: '.95rem' }}>COMPLEJO DEPORTIVO</div>
+              <h1 style={{ ...titulo, fontSize: 'clamp(4.4rem, 26vw, 7.5rem)', marginTop: 2 }}>EL <span style={{ color: C.verde2 }}>GOL</span></h1>
+            </>
+          )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', marginTop: 14, color: C.texto2, fontSize: '.95rem', fontWeight: 600 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clock size={16} color={C.verde}/> Todos los días · {abre} – {cierra}</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><MapPin size={16} color={C.verde}/> {escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'}, Quindío</span>
@@ -381,7 +486,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol' }) {
           </a>
           {wa && (
             <a href={wa} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 16, padding: '14px 16px', color: C.texto, textDecoration: 'none' }}>
-              <FaWhatsapp size={22} color="#25d366"/><div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>Escríbele a la cancha</div><div style={{ color: C.muted, fontSize: '.85rem' }}>WhatsApp del Complejo Deportivo El Gol</div></div><ChevronRight size={20} color={C.muted}/>
+              <FaWhatsapp size={22} color="#25d366"/><div style={{ flex: 1 }}><div style={{ fontWeight: 800 }}>Escríbele a la cancha</div><div style={{ color: C.muted, fontSize: '.85rem' }}>WhatsApp {telefonoBonito(escenario?.whatsapp)}</div></div><ChevronRight size={20} color={C.muted}/>
             </a>
           )}
         </div>

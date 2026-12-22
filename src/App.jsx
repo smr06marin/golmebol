@@ -579,7 +579,7 @@ export default function App() {
           {/* Reserva pública de cancha — sin login */}
           <Route path="/reservar/:escenarioId" element={<ReservarEscenarioPage/>}/>
           {/* Web pública del Complejo Deportivo El Gol (reservas, horarios y flyer para redes) */}
-          <Route path="/elgol" element={<EscenarioWebPage escenarioId="9ef33892-9997-4830-94fc-49f2d246dd75" slugWeb="elgol"/>}/>
+          <Route path="/elgol" element={<EscenarioWebPage escenarioId="9ef33892-9997-4830-94fc-49f2d246dd75" slugWeb="elgol" logoUrl="/escenarios/elgol-logo.webp"/>}/>
           <Route path="/pedir/:escenarioId" element={<PedirEscenarioPage/>}/>
 
           {/* Equipo detalle — accesible por admin Y jugador */}
