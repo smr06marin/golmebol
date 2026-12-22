@@ -40,151 +40,55 @@ function libresDelDia(escenario, canchas, reservas, fecha) {
 }
 
 // ── Balón real (3 capas livianas: diseño que gira + sombra y brillo fijos = se ve en 3D) ──
-// Las imágenes (~33 KB en total) están en public/escenarios/balon/. Al girar solo la capa del
-// diseño y dejar la luz quieta, el balón "rueda" de verdad sin usar 3D pesado.
+// Todo el movimiento es CSS (lo hace el celular por su cuenta): nada se calcula mientras
+// se hace scroll, por eso no se traba ni "timbra" en ningún teléfono.
 const BALON = '/escenarios/balon/'
-const TAM_BASE = 160 // el balón se dibuja a 160 px y se escala con transform (no mueve el layout)
-const TAM_DOCK = 58  // tamaño cuando queda flotando abajo
+const TAM_DOCK = 60
 
-function BalonReal({ capaRef }) {
+function BalonReal({ vel = 16 }) {
   return (
-    <div style={{ position: 'relative', width: TAM_BASE, height: TAM_BASE, borderRadius: '50%' }}>
-      <div ref={capaRef} style={{ position: 'absolute', inset: 0, willChange: 'transform' }}>
-        <img src={BALON + 'albedo.webp'} alt="" draggable="false" style={{ width: '100%', height: '100%', display: 'block', animation: 'gmGiraLento 16s linear infinite' }}/>
-      </div>
+    <span style={{ position: 'relative', display: 'block', width: '100%', height: '100%', borderRadius: '50%' }}>
+      <img src={BALON + 'albedo.webp'} alt="" draggable="false" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', animation: `gmGiraLento ${vel}s linear infinite` }}/>
       <img src={BALON + 'sombra.webp'} alt="" draggable="false" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', mixBlendMode: 'multiply', pointerEvents: 'none' }}/>
       <img src={BALON + 'brillo.webp'} alt="" draggable="false" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}/>
-    </div>
+    </span>
   )
 }
 
-// Vuela desde la "O" del título hasta una esquina mientras se baja por la página (como en las webs
-// de eventos deportivos). Abajo queda libre: rueda con el scroll, rebota y se patea con un toque.
-// Solo anima cuando hace falta (requestAnimationFrame se apaga quieto): no gasta batería.
-function BalonVolador({ slotRef, guia, onIr }) {
-  const el = useRef(null)
-  const burbuja = useRef(null)
-  const guiaRef = useRef(guia)
-  useEffect(() => { guiaRef.current = guia })
-  const capa = useRef(null)
-  const st = useRef({ x: null, y: 0, vx: 0, vy: 0, rot: 0, ultimoScroll: 0, raf: 0, listo: false })
-
-  useEffect(() => {
-    const s = st.current
-    const ease = t => 1 - Math.pow(1 - t, 3)
-    const lerp = (a, b, t) => a + (b - a) * t
-    const pintar = () => {
-      const w = window.innerWidth, h = window.innerHeight
-      const dockX = w - TAM_DOCK - 16, dockY = h - TAM_DOCK - 96
-      if (s.x == null) s.x = dockX
-      const slot = slotRef.current?.getBoundingClientRect()
-      const p = Math.min(1, Math.max(0, window.scrollY / (h * 0.55)))
-      let x, y, tam
-      if (slot && slot.width > 0 && p < 1) {
-        const e = ease(p)
-        tam = lerp(slot.width, TAM_DOCK, e)
-        x = lerp(slot.left, dockX, e)
-        y = lerp(slot.top, dockY, e) + s.y
-        s.x = dockX; s.vx = 0
-      } else {
-        tam = TAM_DOCK; x = s.x; y = dockY + s.y
-      }
-      if (el.current) {
-        el.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${tam / TAM_BASE})`
-        el.current.style.opacity = '1'
-      }
-      if (capa.current) capa.current.style.transform = `rotate(${s.rot + window.scrollY * 0.45}deg)`
-      const libre = !(slot && slot.width > 0 && p < 1)
-      const b = burbuja.current
-      if (b) {
-        const mostrar = libre && !!guiaRef.current
-        const bw = b.offsetWidth, bh = b.offsetHeight
-        const izq = x > w / 2 // el balón está a la derecha → la burbuja va a su izquierda
-        const bx = izq ? Math.max(8, x - bw - 12) : Math.min(w - bw - 8, x + TAM_DOCK + 12)
-        const by = Math.max(8, y + TAM_DOCK / 2 - bh / 2)
-        b.style.transform = `translate3d(${bx}px, ${by}px, 0) scale(${mostrar ? 1 : .85})`
-        b.style.opacity = mostrar ? '1' : '0'
-        b.style.pointerEvents = mostrar ? 'auto' : 'none'
-        b.dataset.lado = izq ? 'izq' : 'der'
-      }
-      return { w, dockX, libre }
-    }
-    const paso = () => {
-      const { w, dockX } = pintar()
-      // física: gravedad vertical (y = 0 es el piso) y rodar horizontal solo cuando está libre abajo
-      s.vy += 0.9; s.y += s.vy
-      if (s.y > 0) { s.y = 0; s.vy = Math.abs(s.vy) > 2 ? -s.vy * 0.55 : 0 }
-      s.x += s.vx
-      const min = 10, max = w - TAM_DOCK - 10
-      if (s.x < min) { s.x = min; s.vx = -s.vx * 0.7 }
-      if (s.x > max) { s.x = max; s.vx = -s.vx * 0.7 }
-      s.vx *= 0.965
-      s.rot += s.vx * 3.4
-      if (Math.abs(s.vx) < 0.15 && Math.abs(s.x - dockX) > 1 && s.y === 0) s.x += (dockX - s.x) * 0.02 // vuelve despacio a su esquina
-      const moviendo = Math.abs(s.vx) > 0.15 || Math.abs(s.vy) > 0.15 || s.y < 0
-      s.raf = moviendo ? requestAnimationFrame(paso) : 0
-      if (!moviendo) pintar()
-    }
-    s.arrancar = () => { if (!s.raf) s.raf = requestAnimationFrame(paso) }
-    s.pintarYa = () => { if (!s.raf) pintar() }
-    let rafPintar = 0
-    const alScroll = () => {
-      const d = window.scrollY - s.ultimoScroll
-      s.ultimoScroll = window.scrollY
-      const { libre } = pintar()
-      if (libre) { s.vx += Math.max(-6, Math.min(6, d * 0.1)); s.arrancar() }
-    }
-    const alResize = () => { if (!rafPintar) rafPintar = requestAnimationFrame(() => { rafPintar = 0; pintar() }) }
-    s.ultimoScroll = window.scrollY
-    // esperar a que el título tenga su tamaño final (fuentes cargadas)
-    const t1 = setTimeout(pintar, 60), t2 = setTimeout(pintar, 600)
-    document.fonts?.ready?.then(() => pintar())
-    window.addEventListener('scroll', alScroll, { passive: true })
-    window.addEventListener('resize', alResize)
-    return () => {
-      clearTimeout(t1); clearTimeout(t2)
-      window.removeEventListener('scroll', alScroll)
-      window.removeEventListener('resize', alResize)
-      if (s.raf) cancelAnimationFrame(s.raf)
-      if (rafPintar) cancelAnimationFrame(rafPintar)
-      s.raf = 0
-    }
-  }, [slotRef])
-
-  const claveGuia = guia?.clave || ''
-  useEffect(() => {
-    const s = st.current
-    if (!claveGuia || !s.arrancar) return
-    if (window.scrollY > window.innerHeight * 0.55) { s.vy = -11; s.arrancar() } // saltico para llamar la atención
-  }, [claveGuia])
-  useEffect(() => { st.current.pintarYa?.() })
-
-  function patear() {
-    const s = st.current
-    s.vy = -16 - Math.random() * 6
-    if (window.scrollY > window.innerHeight * 0.55) s.vx += (Math.random() > .5 ? -1 : 1) * (7 + Math.random() * 5)
-    s.rot += 40
-    s.arrancar?.()
-    try { navigator.vibrate?.(15) } catch { /* sin vibración */ }
-  }
-
+// Balón guía: aparece abajo a la derecha cuando se sale de la portada y, al lado, un globito
+// con el paso que toca. Solo cambia el texto cuando cambia la parte de la página que se ve.
+function BalonGuia({ visible, guia }) {
+  const [patada, setPatada] = useState(0)
   return (
     <>
-    <div ref={burbuja} role="status" aria-live="polite" onClick={() => { if (guia?.ir) onIr?.(guia.ir) }}
-      style={{ position: 'fixed', left: 0, top: 0, zIndex: 41, width: 'max-content', maxWidth: 'min(236px, calc(100vw - 100px))', background: '#fff', color: '#06120b', borderRadius: 18, padding: '10px 13px 11px', boxShadow: '0 14px 34px rgba(0,0,0,.45)', opacity: 0, transformOrigin: 'right center', transition: 'opacity .3s ease, transform .3s ease', cursor: guia?.ir ? 'pointer' : 'default', willChange: 'transform' }}>
-      {guia && (
-        <div key={guia.clave} style={{ animation: 'gmGuiaEntra .35s ease both' }}>
-          {guia.etiqueta && <div style={{ fontFamily: FB, fontWeight: 900, fontSize: '.72rem', letterSpacing: '.14em', color: '#0f9a4a' }}>{guia.etiqueta}</div>}
-          <div style={{ fontFamily: FB, fontWeight: 700, fontSize: '1.08rem', lineHeight: 1.15, marginTop: guia.etiqueta ? 2 : 0 }}>{guia.texto}</div>
-          {guia.boton && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 7, background: '#06120b', color: '#a7ff3a', borderRadius: 999, padding: '5px 11px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem' }}>{guia.boton} <ChevronRight size={15}/></div>}
-        </div>
-      )}
-    </div>
-    <button type="button" ref={el} onClick={patear} aria-label="Patear el balón"
-      style={{ position: 'fixed', left: 0, top: 0, width: TAM_BASE, height: TAM_BASE, padding: 0, border: 'none', background: 'none', zIndex: 40, cursor: 'pointer', opacity: 0, transformOrigin: '0 0', willChange: 'transform', filter: 'drop-shadow(0 14px 18px rgba(0,0,0,.55))', touchAction: 'manipulation', borderRadius: '50%' }}>
-      <BalonReal capaRef={capa}/>
-    </button>
+      <div aria-live="polite" style={{ position: 'fixed', zIndex: 41, right: 16 + TAM_DOCK + 10, bottom: 'calc(98px + env(safe-area-inset-bottom))', width: 'max-content', maxWidth: 'min(250px, calc(100vw - 110px))', pointerEvents: 'none',
+        opacity: visible && guia ? 1 : 0, transform: visible && guia ? 'none' : 'translateX(12px) scale(.94)', transformOrigin: 'right bottom', transition: 'opacity .35s ease, transform .35s ease' }}>
+        {guia && (
+          <div key={guia.clave} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#fff', color: '#06120b', borderRadius: 18, borderBottomRightRadius: 6, padding: '10px 14px 10px 10px', boxShadow: '0 14px 34px rgba(0,0,0,.45)', animation: 'gmGuiaEntra .4s ease both' }}>
+            {guia.paso && <span style={{ flexShrink: 0, width: 34, height: 34, borderRadius: '50%', background: C.verde, color: '#04100a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.35rem' }}>{guia.paso}</span>}
+            <span style={{ fontFamily: FB, fontWeight: 700, fontSize: '1.08rem', lineHeight: 1.15 }}>{guia.texto}</span>
+          </div>
+        )}
+      </div>
+      <button type="button" aria-label="Patear el balón" onClick={() => { setPatada(n => n + 1); try { navigator.vibrate?.(12) } catch { /* sin vibración */ } }}
+        style={{ position: 'fixed', zIndex: 40, right: 16, bottom: 'calc(96px + env(safe-area-inset-bottom))', width: TAM_DOCK, height: TAM_DOCK, padding: 0, border: 'none', background: 'none', borderRadius: '50%', cursor: 'pointer', touchAction: 'manipulation',
+          opacity: visible ? 1 : 0, transform: visible ? 'none' : 'translateY(-140px) scale(.5)', transition: 'opacity .4s ease, transform .7s cubic-bezier(.34,1.56,.64,1)', pointerEvents: visible ? 'auto' : 'none', filter: 'drop-shadow(0 12px 14px rgba(0,0,0,.5))' }}>
+        <span key={patada} style={{ display: 'block', width: '100%', height: '100%', animation: patada ? 'gmPatada .7s cubic-bezier(.3,.7,.4,1) both' : 'gmFlota 3s ease-in-out infinite' }}>
+          <BalonReal vel={8}/>
+        </span>
+      </button>
     </>
+  )
+}
+
+// Título de cada paso dentro de la página (mismo número que muestra el balón)
+function PasoTitulo({ n, texto, extra }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 22 }}>
+      <span style={{ flexShrink: 0, width: 30, height: 30, borderRadius: '50%', background: C.verde, color: '#04100a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.2rem' }}>{n}</span>
+      <span style={{ fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.45rem', textTransform: 'uppercase', lineHeight: 1 }}>{texto}</span>
+      {extra && <span style={{ marginLeft: 'auto', color: C.muted, fontFamily: FB, fontWeight: 700, fontSize: '.9rem', whiteSpace: 'nowrap' }}>{extra}</span>}
+    </div>
   )
 }
 
@@ -467,12 +371,8 @@ function SelectorDia({ dias, fecha, onFecha }) {
     if (b && tira.current) tira.current.scrollTo({ left: b.offsetLeft - 24, behavior: 'smooth' })
   }, [fecha])
   return (
-    <div style={{ marginTop: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <div style={{ fontFamily: FB, fontWeight: 800, fontSize: '.95rem', color: C.texto2 }}>
-          <span style={{ color: C.verde2 }}>1.</span> Escoge el día · {mesTxt}
-        </div>
-      </div>
+    <div>
+      <PasoTitulo n={1} texto="Escoge el día" extra={mesTxt}/>
       <div ref={tira} style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '10px -18px 0', padding: '0 18px 4px', scrollbarWidth: 'none' }}>
         {dias.map((d, k) => {
           const act = d.iso === fecha
@@ -538,7 +438,6 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const [haciendoFlyer, setHaciendoFlyer] = useState(false)
   const [avisoFlyer, setAvisoFlyer] = useState('')
   const dispoRef = useRef(null)
-  const slotBalon = useRef(null)
 
   useEffect(() => {
     let vivo = true
@@ -570,46 +469,40 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const libresPorCancha = useMemo(() => Object.fromEntries(libresDelDia(escenario, canchas, reservas, fecha).map(x => [x.cancha.slug, x.horas.length])), [escenario, canchas, reservas, fecha])
   const canchaActual = canchas.find(c => c.slug === cancha) || null
 
-  // ── El balón guía: según la parte de la página que se esté viendo, explica el paso a seguir ──
+  // ── El balón guía: muestra el paso según la parte de la página que está en el centro de la pantalla.
+  // Usa IntersectionObserver (el celular avisa solo cuando cambia), así no se traba el scroll.
   const pasoDia = useRef(null), pasoCancha = useRef(null), pasoHora = useRef(null), zonaFlyer = useRef(null), zonaMundo = useRef(null)
+  const portadaRef = useRef(null)
   const [zona, setZona] = useState(null)
-  const [diaTocado, setDiaTocado] = useState(false)
-  const [canchaTocada, setCanchaTocada] = useState(false)
+  const [balonVisible, setBalonVisible] = useState(false)
   useEffect(() => {
-    let raf = 0
-    const ver = () => {
-      raf = 0
-      const h = window.innerHeight
-      const lista = [['dia', pasoDia], ['cancha', pasoCancha], ['hora', pasoHora], ['flyer', zonaFlyer], ['mundo', zonaMundo]]
-      let act = null
-      for (const [k, ref] of lista) {
-        const r = ref.current?.getBoundingClientRect()
-        if (r && r.height > 0 && r.top < h * .62 && r.bottom > h * .22) act = k
-      }
+    const zonas = [['dia', pasoDia], ['cancha', pasoCancha], ['hora', pasoHora], ['flyer', zonaFlyer], ['mundo', zonaMundo]]
+    const dentro = new Set()
+    const io = new IntersectionObserver(entradas => {
+      entradas.forEach(en => { const k = en.target.dataset.zona; if (en.isIntersecting) dentro.add(k); else dentro.delete(k) })
+      const act = zonas.map(z => z[0]).filter(k => dentro.has(k)).pop() || null
       setZona(act)
-    }
-    const pedir = () => { if (!raf) raf = requestAnimationFrame(ver) }
-    pedir()
-    window.addEventListener('scroll', pedir, { passive: true })
-    window.addEventListener('resize', pedir)
-    return () => { window.removeEventListener('scroll', pedir); window.removeEventListener('resize', pedir); if (raf) cancelAnimationFrame(raf) }
+    }, { rootMargin: '-38% 0px -48% 0px' })
+    zonas.forEach(([k, ref]) => { if (ref.current) { ref.current.dataset.zona = k; io.observe(ref.current) } })
+    const ioPortada = new IntersectionObserver(([en]) => setBalonVisible(!en.isIntersecting), { threshold: 0, rootMargin: '-30% 0px 0px 0px' })
+    if (portadaRef.current) ioPortada.observe(portadaRef.current)
+    return () => { io.disconnect(); ioPortada.disconnect() }
+  }, [cargando])
+  useEffect(() => {
+    const b = document.body, antes = b.style.overflowX
+    b.style.overflowX = (window.CSS?.supports?.('overflow-x', 'clip')) ? 'clip' : 'visible'
+    return () => { b.style.overflowX = antes }
   }, [])
   const variasCanchas = canchas.length > 1
-  const totalPasos = variasCanchas ? 3 : 2
   const libresSel = libresPorCancha[cancha] || 0
   let guia = null
-  if (zona === 'dia') guia = diaTocado
-    ? { clave: 'dia2', paso: 1, texto: variasCanchas ? '¡Listo el día! Ahora escoge la cancha.' : '¡Listo el día! Ahora toca una hora libre.', boton: 'Seguir', ir: variasCanchas ? 'cancha' : 'hora' }
-    : { clave: 'dia', paso: 1, texto: 'Primero escoge el DÍA que quieres jugar.' }
-  else if (zona === 'cancha' && variasCanchas) guia = canchaTocada
-    ? { clave: 'cancha2', paso: 2, texto: '¡Buena! Ahora toca una hora que diga LIBRE.', boton: 'Ver horas', ir: 'hora' }
-    : { clave: 'cancha', paso: 2, texto: 'Toca la CANCHA: Fútbol 5 o Fútbol 7.' }
-  else if (zona === 'hora' || (zona === 'cancha' && !variasCanchas)) guia = libresSel > 0
-    ? { clave: 'hora', paso: totalPasos, texto: 'Toca una hora LIBRE. Pones tu nombre y celular… ¡y a jugar!' }
-    : { clave: 'hora0', paso: totalPasos, texto: 'Ese día ya no quedan horas en esta cancha. Prueba otro día.', boton: 'Cambiar día', ir: 'dia' }
-  else if (zona === 'flyer') guia = { clave: 'flyer', texto: '¿Quieres compartir los horarios? Descarga el flyer.' }
-  else if (zona === 'mundo') guia = { clave: 'mundo', texto: 'Baja despacio y te llevo hasta la cancha.' }
-  if (guia && guia.paso) guia.etiqueta = `PASO ${guia.paso} DE ${totalPasos}`
+  if (zona === 'dia') guia = { clave: 'dia', paso: 1, texto: 'Escoge el día que quieres jugar' }
+  else if (zona === 'cancha' && variasCanchas) guia = { clave: 'cancha', paso: 2, texto: 'Toca la cancha: Fútbol 5 o Fútbol 7' }
+  else if (zona === 'hora' || zona === 'cancha') guia = libresSel > 0
+    ? { clave: 'hora', paso: variasCanchas ? 3 : 2, texto: 'Toca una hora LIBRE y confirma tu reserva' }
+    : { clave: 'hora0', paso: variasCanchas ? 3 : 2, texto: 'Ese día está lleno, prueba otro día' }
+  else if (zona === 'flyer') guia = { clave: 'flyer', texto: 'Comparte los horarios en tus redes' }
+  else if (zona === 'mundo') guia = { clave: 'mundo', texto: 'Baja despacio y te llevo a la cancha' }
   const libresHoy = useMemo(() => libresDelDia(escenario, canchas, reservas, todayStr()).reduce((n, x) => n + x.horas.length, 0), [escenario, canchas, reservas])
 
   async function descargarFlyer() {
@@ -642,6 +535,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         @keyframes gmWebSube { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
         @keyframes gmWebZoom { from { transform: scale(1.02) } to { transform: scale(1.14) } }
         @keyframes gmGiraLento { to { transform: rotate(360deg) } }
+        @keyframes gmFlota { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+        @keyframes gmPatada { 0% { transform: none } 18% { transform: translateY(4px) scale(1.12, .86) } 45% { transform: translateY(-110px) rotate(200deg) } 75% { transform: translateY(0) rotate(360deg) scale(1.08, .9) } 88% { transform: translateY(-16px) rotate(380deg) } 100% { transform: rotate(360deg) } }
         @keyframes gmGuiaEntra { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
         @keyframes gmWebLatido { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,108,.55) } 50% { box-shadow: 0 0 0 10px rgba(43,212,108,0) } }
         .gmw-sube { animation: gmWebSube .6s ease both }
@@ -649,7 +544,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       `}</style>
 
       {/* ── Portada (estilo evento deportivo: foto a pantalla completa, título gigante con el balón en la "O") ── */}
-      <header style={{ padding: '10px 10px 0' }}>
+      <header ref={portadaRef} style={{ padding: '10px 10px 0' }}>
         <div style={{ position: 'relative', minHeight: 'calc(100svh - 20px)', borderRadius: 28, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#030805' }}>
           <HeroFotos fotos={fotos?.hero} fallback={escenario?.imagen_fondo_url}/>
           <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(3,8,5,.55) 0%, rgba(3,8,5,.15) 30%, rgba(3,8,5,.35) 55%, rgba(3,8,5,.94) 100%)' }}/>
@@ -669,7 +564,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               {libresHoy > 0 ? `${libresHoy} horarios libres hoy · reserva ya` : 'Reserva para otro día'}
             </div>
             <h1 aria-label={nombre} style={{ margin: '14px 0 0', fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(5.6rem, 33vw, 10rem)', lineHeight: .82, letterSpacing: '-.02em', color: '#fff', textShadow: '0 10px 40px rgba(0,0,0,.55)', whiteSpace: 'nowrap' }}>
-              EL G<span ref={slotBalon} aria-hidden="true" style={{ display: 'inline-block', width: '.74em', height: '.74em', margin: '0 .015em', verticalAlign: '-.02em' }}/>L
+              EL G<span aria-hidden="true" style={{ display: 'inline-block', width: '.74em', height: '.74em', margin: '0 .015em', verticalAlign: '-.02em', filter: 'drop-shadow(0 12px 18px rgba(0,0,0,.55))' }}><BalonReal/></span>L
             </h1>
             <div style={{ marginTop: 14, fontFamily: FB, fontWeight: 700, letterSpacing: '.34em', fontSize: '.95rem', color: '#e8f5ec', paddingLeft: '.34em' }}>COMPLEJO DEPORTIVO</div>
             <div style={{ marginTop: 6, fontFamily: FB, fontWeight: 600, letterSpacing: '.12em', fontSize: '.82rem', color: C.texto2 }}>CANCHAS SINTÉTICAS · FÚTBOL 5 Y FÚTBOL 7</div>
@@ -703,11 +598,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         <h2 style={{ ...titulo, fontSize: '2.6rem', marginTop: 4 }}>Horarios disponibles</h2>
 
         {/* Paso 1: el día — se puede reservar hasta un mes adelante, o cualquier fecha con "Otra fecha" */}
-        <div ref={pasoDia}><SelectorDia dias={dias} fecha={fecha} onFecha={f => { setFecha(f); setDiaTocado(true) }}/></div>
+        <div ref={pasoDia}><SelectorDia dias={dias} fecha={fecha} onFecha={setFecha}/></div>
 
         <div ref={pasoCancha}>
+        {variasCanchas && <PasoTitulo n={2} texto="Escoge la cancha"/>}
+        <div style={{ height: 10 }}/>
         {fotos?.mapa && canchas.length > 0 && (
-          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={c => { setCanchaSel(c); setCanchaTocada(true) }} libresPorCancha={libresPorCancha}/>
+          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha}/>
         )}
         {canchaActual && (
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
@@ -720,7 +617,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
             {canchas.map(c => {
               const act = c.slug === cancha
               return (
-                <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); setCanchaTocada(true) }}
+                <button key={c.slug} type="button" onClick={() => setCanchaSel(c.slug)}
                   style={{ height: 46, borderRadius: 10, border: 'none', cursor: 'pointer', background: act ? C.verde : 'transparent', color: act ? '#04100a' : C.texto2, fontFamily: FD, fontWeight: 900, fontSize: '1.15rem', textTransform: 'uppercase' }}>{c.nombre}</button>
               )
             })}
@@ -729,6 +626,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </div>
 
         <div ref={pasoHora}>
+        <PasoTitulo n={variasCanchas ? 3 : 2} texto="Toca una hora libre"/>
         {cargando && !escenario ? (
           <div style={{ marginTop: 18, color: C.muted, textAlign: 'center' }}>Cargando horarios…</div>
         ) : (
@@ -854,7 +752,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </button>
       </div>
 
-      <BalonVolador slotRef={slotBalon} guia={guia} onIr={k => ({ dia: pasoDia, cancha: pasoCancha, hora: pasoHora })[k]?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}/>
+      <BalonGuia visible={balonVisible} guia={guia}/>
     </div>
   )
 }

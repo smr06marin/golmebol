@@ -243,6 +243,7 @@ export default function MundoUbicacion({ lat, lng, nombre, lugar, linkMapa, foto
           <div ref={pinGlobo} style={{ position: 'absolute', left: 0, top: 0, opacity: 0, pointerEvents: 'none', willChange: 'transform' }}>
             <span style={{ position: 'absolute', left: -7, top: -7, width: 14, height: 14, borderRadius: '50%', background: C.verde2, boxShadow: `0 0 0 3px #04100a, 0 0 18px ${C.verde2}` }}/>
             <span style={{ position: 'absolute', left: -7, top: -7, width: 14, height: 14, borderRadius: '50%', border: `2px solid ${C.verde2}`, animation: 'gmMundoPulso 1.6s ease-out infinite' }}/>
+            <span style={{ position: 'absolute', left: 14, top: -13, background: '#fff', color: '#04100a', borderRadius: 999, padding: '3px 10px', fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 900, fontStyle: 'italic', fontSize: '.95rem', whiteSpace: 'nowrap', boxShadow: '0 6px 16px rgba(0,0,0,.45)' }}>{nombre}</span>
           </div>
         </div>
 
