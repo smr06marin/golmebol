@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MapPin, Clock, Download, ChevronRight, CalendarDays, Share2 } from 'lucide-react'
+import { MapPin, Download, ChevronRight, CalendarDays, Share2 } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa'
 import { supabase } from '../lib/supabase'
 import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, fmtMoney } from '../lib/escenarioHelpers'
@@ -38,70 +38,114 @@ function libresDelDia(escenario, canchas, reservas, fecha) {
   }))
 }
 
-// ── Balón interactivo: rueda con el scroll, rebota en los bordes y se patea con un toque ──
-// Solo se anima mientras se mueve (requestAnimationFrame se apaga cuando queda quieto): no gasta batería.
-const TAM_BALON = 56
-function BalonInteractivo() {
-  const ref = useRef(null)
-  const st = useRef({ x: 0, y: 0, vx: 0, vy: 0, rot: 0, ultimoScroll: 0, raf: 0, w: 360, arrancar: null })
+// ── Balón real (3 capas livianas: diseño que gira + sombra y brillo fijos = se ve en 3D) ──
+// Las imágenes (~33 KB en total) están en public/escenarios/balon/. Al girar solo la capa del
+// diseño y dejar la luz quieta, el balón "rueda" de verdad sin usar 3D pesado.
+const BALON = '/escenarios/balon/'
+const TAM_BASE = 160 // el balón se dibuja a 160 px y se escala con transform (no mueve el layout)
+const TAM_DOCK = 58  // tamaño cuando queda flotando abajo
+
+function BalonReal({ capaRef }) {
+  return (
+    <div style={{ position: 'relative', width: TAM_BASE, height: TAM_BASE, borderRadius: '50%' }}>
+      <div ref={capaRef} style={{ position: 'absolute', inset: 0, willChange: 'transform' }}>
+        <img src={BALON + 'albedo.webp'} alt="" draggable="false" style={{ width: '100%', height: '100%', display: 'block', animation: 'gmGiraLento 16s linear infinite' }}/>
+      </div>
+      <img src={BALON + 'sombra.webp'} alt="" draggable="false" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', mixBlendMode: 'multiply', pointerEvents: 'none' }}/>
+      <img src={BALON + 'brillo.webp'} alt="" draggable="false" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}/>
+    </div>
+  )
+}
+
+// Vuela desde la "O" del título hasta una esquina mientras se baja por la página (como en las webs
+// de eventos deportivos). Abajo queda libre: rueda con el scroll, rebota y se patea con un toque.
+// Solo anima cuando hace falta (requestAnimationFrame se apaga quieto): no gasta batería.
+function BalonVolador({ slotRef }) {
+  const el = useRef(null)
+  const capa = useRef(null)
+  const st = useRef({ x: null, y: 0, vx: 0, vy: 0, rot: 0, ultimoScroll: 0, raf: 0, listo: false })
 
   useEffect(() => {
     const s = st.current
-    const medir = () => { s.w = window.innerWidth; if (s.x > s.w - TAM_BALON - 8) s.x = s.w - TAM_BALON - 8 }
-    s.w = window.innerWidth
-    s.x = s.w - TAM_BALON - 18
-    s.ultimoScroll = window.scrollY
+    const ease = t => 1 - Math.pow(1 - t, 3)
+    const lerp = (a, b, t) => a + (b - a) * t
     const pintar = () => {
-      if (ref.current) ref.current.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${s.rot}deg)`
+      const w = window.innerWidth, h = window.innerHeight
+      const dockX = w - TAM_DOCK - 16, dockY = h - TAM_DOCK - 96
+      if (s.x == null) s.x = dockX
+      const slot = slotRef.current?.getBoundingClientRect()
+      const p = Math.min(1, Math.max(0, window.scrollY / (h * 0.55)))
+      let x, y, tam
+      if (slot && slot.width > 0 && p < 1) {
+        const e = ease(p)
+        tam = lerp(slot.width, TAM_DOCK, e)
+        x = lerp(slot.left, dockX, e)
+        y = lerp(slot.top, dockY, e) + s.y
+        s.x = dockX; s.vx = 0
+      } else {
+        tam = TAM_DOCK; x = s.x; y = dockY + s.y
+      }
+      if (el.current) {
+        el.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${tam / TAM_BASE})`
+        el.current.style.opacity = '1'
+      }
+      if (capa.current) capa.current.style.transform = `rotate(${s.rot + window.scrollY * 0.45}deg)`
+      return { w, dockX, libre: !(slot && slot.width > 0 && p < 1) }
     }
     const paso = () => {
-      s.vy += 0.9 // gravedad (y = 0 es el piso; negativo es arriba)
-      s.y += s.vy
+      const { w, dockX } = pintar()
+      // física: gravedad vertical (y = 0 es el piso) y rodar horizontal solo cuando está libre abajo
+      s.vy += 0.9; s.y += s.vy
       if (s.y > 0) { s.y = 0; s.vy = Math.abs(s.vy) > 2 ? -s.vy * 0.55 : 0 }
       s.x += s.vx
-      if (s.x < 8) { s.x = 8; s.vx = -s.vx * 0.7 }
-      if (s.x > s.w - TAM_BALON - 8) { s.x = s.w - TAM_BALON - 8; s.vx = -s.vx * 0.7 }
+      const min = 10, max = w - TAM_DOCK - 10
+      if (s.x < min) { s.x = min; s.vx = -s.vx * 0.7 }
+      if (s.x > max) { s.x = max; s.vx = -s.vx * 0.7 }
       s.vx *= 0.965
-      s.rot += s.vx * 3.2
-      pintar()
+      s.rot += s.vx * 3.4
+      if (Math.abs(s.vx) < 0.15 && Math.abs(s.x - dockX) > 1 && s.y === 0) s.x += (dockX - s.x) * 0.02 // vuelve despacio a su esquina
       const moviendo = Math.abs(s.vx) > 0.15 || Math.abs(s.vy) > 0.15 || s.y < 0
       s.raf = moviendo ? requestAnimationFrame(paso) : 0
+      if (!moviendo) pintar()
     }
     s.arrancar = () => { if (!s.raf) s.raf = requestAnimationFrame(paso) }
+    let rafPintar = 0
     const alScroll = () => {
       const d = window.scrollY - s.ultimoScroll
       s.ultimoScroll = window.scrollY
-      s.vx += Math.max(-6, Math.min(6, d * 0.12))
-      s.arrancar()
+      const { libre } = pintar()
+      if (libre) { s.vx += Math.max(-6, Math.min(6, d * 0.1)); s.arrancar() }
     }
+    const alResize = () => { if (!rafPintar) rafPintar = requestAnimationFrame(() => { rafPintar = 0; pintar() }) }
+    s.ultimoScroll = window.scrollY
+    // esperar a que el título tenga su tamaño final (fuentes cargadas)
+    const t1 = setTimeout(pintar, 60), t2 = setTimeout(pintar, 600)
+    document.fonts?.ready?.then(() => pintar())
     window.addEventListener('scroll', alScroll, { passive: true })
-    window.addEventListener('resize', medir)
-    pintar()
+    window.addEventListener('resize', alResize)
     return () => {
+      clearTimeout(t1); clearTimeout(t2)
       window.removeEventListener('scroll', alScroll)
-      window.removeEventListener('resize', medir)
+      window.removeEventListener('resize', alResize)
       if (s.raf) cancelAnimationFrame(s.raf)
+      if (rafPintar) cancelAnimationFrame(rafPintar)
       s.raf = 0
     }
-  }, [])
+  }, [slotRef])
 
   function patear() {
     const s = st.current
-    s.vy = -18 - Math.random() * 6
-    s.vx += (s.x > s.w / 2 ? -1 : 1) * (6 + Math.random() * 5)
+    s.vy = -16 - Math.random() * 6
+    if (window.scrollY > window.innerHeight * 0.55) s.vx += (Math.random() > .5 ? -1 : 1) * (7 + Math.random() * 5)
+    s.rot += 40
     s.arrancar?.()
     try { navigator.vibrate?.(15) } catch { /* sin vibración */ }
   }
 
   return (
-    <button type="button" ref={ref} onClick={patear} aria-label="Patear el balón"
-      style={{ position: 'fixed', left: 0, bottom: 86, width: TAM_BALON, height: TAM_BALON, padding: 0, border: 'none', background: 'none', zIndex: 40, cursor: 'pointer', willChange: 'transform', filter: 'drop-shadow(0 8px 10px rgba(0,0,0,.45))', touchAction: 'manipulation' }}>
-      <svg viewBox="0 0 100 100" width={TAM_BALON} height={TAM_BALON} aria-hidden="true">
-        <circle cx="50" cy="50" r="47" fill="#fff" stroke="#0b0b0b" strokeWidth="3"/>
-        <polygon points="50,30 66,42 60,61 40,61 34,42" fill="#111"/>
-        <path d="M50 30 L50 6 M66 42 L88 35 M60 61 L74 82 M40 61 L26 82 M34 42 L12 35" stroke="#111" strokeWidth="3" fill="none"/>
-        <path d="M50 6 L38 4 L22 12 L12 35 M50 6 L62 4 L78 12 L88 35 M88 35 L95 50 L90 66 L74 82 M74 82 L60 94 L40 94 L26 82 M26 82 L10 66 L5 50 L12 35" stroke="#111" strokeWidth="3" fill="none"/>
-      </svg>
+    <button type="button" ref={el} onClick={patear} aria-label="Patear el balón"
+      style={{ position: 'fixed', left: 0, top: 0, width: TAM_BASE, height: TAM_BASE, padding: 0, border: 'none', background: 'none', zIndex: 40, cursor: 'pointer', opacity: 0, transformOrigin: '0 0', willChange: 'transform', filter: 'drop-shadow(0 14px 18px rgba(0,0,0,.55))', touchAction: 'manipulation', borderRadius: '50%' }}>
+      <BalonReal capaRef={capa}/>
     </button>
   )
 }
@@ -426,7 +470,7 @@ function useFuenteCaligrafica() {
     if (document.getElementById('gm-fuente-kaushan')) return
     const l = document.createElement('link')
     l.id = 'gm-fuente-kaushan'; l.rel = 'stylesheet'
-    l.href = 'https://fonts.googleapis.com/css2?family=Kaushan+Script&display=swap'
+    l.href = 'https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Barlow+Condensed:ital,wght@1,700;1,800;1,900&display=swap'
     document.head.appendChild(l)
   }, [])
 }
@@ -443,11 +487,19 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const dias = useMemo(() => proximosDias(30), []) // un mes hacia adelante (y "Otra fecha" para más)
   const diasFlyer = useMemo(() => dias.slice(0, 7), [dias])
   const [fecha, setFecha] = useState(todayStr())
+  // la barra fija de abajo solo aparece después de la portada (la portada ya tiene su botón)
+  const [barraVisible, setBarraVisible] = useState(false)
+  useEffect(() => {
+    const ver = () => setBarraVisible(window.scrollY > window.innerHeight * 0.6)
+    ver(); window.addEventListener('scroll', ver, { passive: true })
+    return () => window.removeEventListener('scroll', ver)
+  }, [])
   const [canchaSel, setCanchaSel] = useState(null)
   const [fechaFlyer, setFechaFlyer] = useState(todayStr())
   const [haciendoFlyer, setHaciendoFlyer] = useState(false)
   const [avisoFlyer, setAvisoFlyer] = useState('')
   const dispoRef = useRef(null)
+  const slotBalon = useRef(null)
 
   useEffect(() => {
     let vivo = true
@@ -501,7 +553,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
     } finally { setHaciendoFlyer(false) }
   }
 
-  const titulo = { fontFamily: FD, fontWeight: 900, textTransform: 'uppercase', lineHeight: .95, margin: 0 }
+  const titulo = { fontFamily: FB, fontStyle: 'italic', fontWeight: 900, textTransform: 'uppercase', lineHeight: .9, letterSpacing: '-.01em', margin: 0 }
   const sec = { padding: '34px 18px 6px', maxWidth: 560, margin: '0 auto' }
 
   return (
@@ -509,37 +561,57 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       <style>{`
         @keyframes gmWebSube { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
         @keyframes gmWebZoom { from { transform: scale(1.02) } to { transform: scale(1.14) } }
+        @keyframes gmGiraLento { to { transform: rotate(360deg) } }
         @keyframes gmWebLatido { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,108,.55) } 50% { box-shadow: 0 0 0 10px rgba(43,212,108,0) } }
         .gmw-sube { animation: gmWebSube .6s ease both }
         .gmw-hora:active { transform: scale(.96) }
       `}</style>
 
-      {/* ── Portada ── */}
-      <header style={{ position: 'relative', minHeight: '86vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '0 18px 34px', overflow: 'hidden' }}>
-        <HeroFotos fotos={fotos?.hero} fallback={escenario?.imagen_fondo_url}/>
-        <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, rgba(7,19,12,.2) 0%, rgba(7,19,12,.55) 45%, ${C.bg} 96%)` }}/>
-        <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(120deg, rgba(167,255,58,.04) 0 2px, transparent 2px 22px)' }}/>
-        <div className="gmw-sube" style={{ position: 'relative', maxWidth: 560, margin: '0 auto', width: '100%' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(43,212,108,.16)', border: `1px solid ${C.verde}`, color: C.verde2, borderRadius: 999, padding: '6px 12px', fontFamily: FB, fontWeight: 800, letterSpacing: '.08em', fontSize: '.85rem' }}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.verde, animation: 'gmWebLatido 1.8s infinite' }}/>
-            {libresHoy > 0 ? `${libresHoy} HORARIOS LIBRES HOY` : 'RESERVA PARA OTRO DÍA'}
-          </div>
-          {logoUrl ? (
-            <h1 style={{ margin: '18px 0 0' }}><img src={logoUrl} alt={nombre} width="260" style={{ display: 'block', width: 'min(260px, 70vw)', height: 'auto', filter: 'drop-shadow(0 12px 28px rgba(0,0,0,.6))' }}/></h1>
-          ) : (
-            <>
-              <div style={{ fontFamily: FB, fontWeight: 800, letterSpacing: '.24em', color: C.texto2, marginTop: 18, fontSize: '.95rem' }}>COMPLEJO DEPORTIVO</div>
-              <h1 style={{ ...titulo, fontSize: 'clamp(4.4rem, 26vw, 7.5rem)', marginTop: 2 }}>EL <span style={{ color: C.verde2 }}>GOL</span></h1>
-            </>
-          )}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', marginTop: 14, color: C.texto2, fontSize: '.95rem', fontWeight: 600 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clock size={16} color={C.verde}/> Todos los días · {abre} – {cierra}</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><MapPin size={16} color={C.verde}/> {escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'}, Quindío</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 22 }}>
+      {/* ── Portada (estilo evento deportivo: foto a pantalla completa, título gigante con el balón en la "O") ── */}
+      <header style={{ padding: '10px 10px 0' }}>
+        <div style={{ position: 'relative', minHeight: 'calc(100svh - 20px)', borderRadius: 28, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#030805' }}>
+          <HeroFotos fotos={fotos?.hero} fallback={escenario?.imagen_fondo_url}/>
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(3,8,5,.55) 0%, rgba(3,8,5,.15) 30%, rgba(3,8,5,.35) 55%, rgba(3,8,5,.94) 100%)' }}/>
+          <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 120px rgba(0,0,0,.65)' }}/>
+
+          {/* barra superior */}
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 14px 0' }}>
+            {logoUrl ? <img src={logoUrl} alt={nombre} style={{ height: 46, width: 'auto', filter: 'drop-shadow(0 4px 10px rgba(0,0,0,.6))' }}/> : <span style={{ fontFamily: FB, fontWeight: 900, fontStyle: 'italic' }}>EL GOL</span>}
             <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              style={{ height: 56, borderRadius: 16, border: 'none', background: C.verde, color: '#04100a', fontFamily: FD, fontWeight: 900, fontSize: '1.45rem', textTransform: 'uppercase', cursor: 'pointer' }}>Reservar</button>
-            <a href="#flyer" style={{ height: 56, borderRadius: 16, border: `1.5px solid ${C.verde}`, color: C.texto, fontFamily: FD, fontWeight: 900, fontSize: '1.25rem', textTransform: 'uppercase', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, textDecoration: 'none' }}><Download size={20}/> Flyer</a>
+              style={{ height: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: '#fff', color: '#04100a', fontFamily: FB, fontWeight: 800, fontSize: '1.05rem', cursor: 'pointer' }}>Reservar</button>
+          </div>
+
+          {/* centro */}
+          <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 12px 0' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(8px)', color: '#fff', borderRadius: 999, padding: '7px 14px', fontFamily: FB, fontWeight: 700, fontSize: '.9rem' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.verde, animation: 'gmWebLatido 1.8s infinite' }}/>
+              {libresHoy > 0 ? `${libresHoy} horarios libres hoy · reserva ya` : 'Reserva para otro día'}
+            </div>
+            <h1 aria-label={nombre} style={{ margin: '14px 0 0', fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(5.6rem, 33vw, 10rem)', lineHeight: .82, letterSpacing: '-.02em', color: '#fff', textShadow: '0 10px 40px rgba(0,0,0,.55)', whiteSpace: 'nowrap' }}>
+              EL G<span ref={slotBalon} aria-hidden="true" style={{ display: 'inline-block', width: '.74em', height: '.74em', margin: '0 .015em', verticalAlign: '-.02em' }}/>L
+            </h1>
+            <div style={{ marginTop: 14, fontFamily: FB, fontWeight: 700, letterSpacing: '.34em', fontSize: '.95rem', color: '#e8f5ec', paddingLeft: '.34em' }}>COMPLEJO DEPORTIVO</div>
+            <div style={{ marginTop: 6, fontFamily: FB, fontWeight: 600, letterSpacing: '.12em', fontSize: '.82rem', color: C.texto2 }}>CANCHAS SINTÉTICAS · FÚTBOL 5 Y FÚTBOL 7</div>
+          </div>
+
+          {/* abajo: datos + botón */}
+          <div style={{ position: 'relative', padding: '18px 14px 16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+              {[[libresHoy, 'LIBRES HOY'], [canchas.length || 2, 'CANCHAS'], [abre.replace(':00 ', ''), 'ABRE'], [cierra.replace(':00 ', ''), 'CIERRA']].map(([v, t]) => (
+                <div key={t} style={{ background: 'rgba(0,0,0,.5)', backdropFilter: 'blur(8px)', borderRadius: 16, padding: '10px 4px 8px', textAlign: 'center' }}>
+                  <div style={{ fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.75rem', lineHeight: 1, color: '#fff' }}>{v}</div>
+                  <div style={{ fontFamily: FB, fontWeight: 700, fontSize: '.68rem', letterSpacing: '.12em', color: C.texto2, marginTop: 5 }}>{t}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+              <span style={{ fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.7rem', color: '#fff' }}>TODOS LOS DÍAS</span>
+              <span style={{ color: C.texto2, fontWeight: 600, fontSize: '.95rem' }}>{escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'} · Quindío</span>
+            </div>
+            <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
+              style={{ marginTop: 12, width: '100%', height: 60, borderRadius: 999, border: 'none', background: C.verde, color: '#04100a', fontFamily: FB, fontWeight: 800, fontSize: '1.3rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', boxShadow: '0 12px 30px rgba(43,212,108,.35)' }}>
+              Reservar cancha <ChevronRight size={24}/>
+            </button>
           </div>
         </div>
       </header>
@@ -683,14 +755,14 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       </footer>
 
       {/* Barra fija: reservar siempre a la mano */}
-      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, padding: '10px 14px calc(10px + env(safe-area-inset-bottom))', background: 'linear-gradient(180deg, rgba(7,19,12,0), rgba(7,19,12,.95) 35%)' }}>
+      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, transform: barraVisible ? 'none' : 'translateY(110%)', transition: 'transform .35s ease', padding: '10px 14px calc(10px + env(safe-area-inset-bottom))', background: 'linear-gradient(180deg, rgba(7,19,12,0), rgba(7,19,12,.95) 35%)' }}>
         <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
           style={{ width: '100%', maxWidth: 560, margin: '0 auto', display: 'block', height: 56, borderRadius: 16, border: 'none', background: C.verde, color: '#04100a', fontFamily: FD, fontWeight: 900, fontSize: '1.4rem', textTransform: 'uppercase', cursor: 'pointer', boxShadow: '0 10px 30px rgba(43,212,108,.35)' }}>
           Reservar cancha
         </button>
       </div>
 
-      <BalonInteractivo/>
+      <BalonVolador slotRef={slotBalon}/>
     </div>
   )
 }
