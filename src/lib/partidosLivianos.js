@@ -68,21 +68,24 @@ export async function traerPartidosLivianos(embed, filtrar) {
   }
   if (res.error || !Array.isArray(res.data) || res.data.length === 0) return res
 
-  // Lo "en vivo" de los que no han terminado, y de los terminados solo SI tienen hoja de papel
+  // Lo "en vivo" de los que no han terminado, y de los terminados solo SI tienen hoja de papel o firmas
   // (para saber qué planilla abrir: con `true` alcanza, la hoja completa la lee la planilla al abrirse).
+  // Las firmas solo las guarda la planilla PROFESIONAL: un partido jugado con firmas se llenó con esa planilla.
   const hayPendientes = res.data.some(p => p.status !== 'finished')
   const hayTerminados = res.data.some(p => p.status === 'finished')
-  const [rv, rp] = await Promise.all([
+  const [rv, rp, rf] = await Promise.all([
     hayPendientes ? filtrar(supabase.from('matches').select(EN_VIVO)).neq('status', 'finished') : Promise.resolve({ data: [] }),
     hayTerminados ? filtrar(supabase.from('matches').select('id')).eq('status', 'finished').not('planilla_papel', 'is', null) : Promise.resolve({ data: [] }),
+    hayTerminados ? filtrar(supabase.from('matches').select('id')).eq('status', 'finished').not('firmas', 'is', null) : Promise.resolve({ data: [] }),
   ])
   const vivo = new Map((rv.error ? [] : (rv.data || [])).map(v => [v.id, v]))
   const conPapel = new Set((rp.error ? [] : (rp.data || [])).map(v => v.id))
+  const conFirmas = new Set((rf.error ? [] : (rf.data || [])).map(v => v.id))
   return {
     ...res,
     data: res.data.map(p => {
       if (vivo.has(p.id)) return { ...p, ...vivo.get(p.id) }
-      return { ...p, live_state: null, live_state_rapida: null, planilla_papel: conPapel.has(p.id) ? true : null }
+      return { ...p, live_state: null, live_state_rapida: null, planilla_papel: conPapel.has(p.id) ? true : null, firmas: conFirmas.has(p.id) ? true : null }
     }),
   }
 }

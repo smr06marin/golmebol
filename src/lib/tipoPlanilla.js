@@ -42,13 +42,15 @@ function haySalonLocal(id) {
 //  2. Si no, contexto 'arbitro' → profesional; cualquier otro contexto → normal.
 //
 // Protecciones para no dañar trabajo que ya existe (mandan sobre lo anterior):
-//  · Un partido YA JUGADO se reedita con la planilla con la que se llenó: si se llenó con la normal (tiene datos de
-//    papel) o con la rápida ("sin planillador"), abre la normal; si no, abre la profesional para no perder nada.
+//  · Un partido YA JUGADO (al modificar el resultado) abre la planilla PROFESIONAL solo si se llenó con ella
+//    (la profesional es la única que guarda las firmas). Si se llenó con el link del árbitro / planilla normal,
+//    con la hoja de papel o con la carga rápida, abre la planilla NORMAL (la sencilla), con todos los
+//    jugadores inscritos de cada equipo.
 //  · Un partido a medias (borrador en la base o en este celular) sigue en la planilla donde está hasta cerrarlo.
 //  · Un borrador de papel VACÍO (solo abierto, sin goles/tarjetas/números/cronómetro) no ata el partido a la normal.
 export function usaPlanillaCompleta(p, contexto = 'admin') {
   if (!p) return false
-  if (p.status === 'finished') return !(p.planilla_papel || p.sin_planillador)
+  if (p.status === 'finished') return !!p.firmas && !p.planilla_papel && !p.sin_planillador
   const esArbitro = contexto === 'arbitro'
   const sinTrabajoDePapel = !p.planilla_papel && borradorRapidaVacio(p.live_state_rapida) && borradorLocalRapidaVacio(p.id)
   if (sinTrabajoDePapel) {
