@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, fmtMoney } from '../lib/escenarioHelpers'
 import { fmtHora12 } from '../lib/horaHelpers'
 import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
+import MundoUbicacion from '../components/MundoUbicacion'
 
 // ── WEB DEL ESCENARIO (golmebol.com/elgol) ──────────────────────────────────
 // Página pública, pensada para el celular: liviana (sin librerías pesadas), con un balón que
@@ -60,8 +61,11 @@ function BalonReal({ capaRef }) {
 // Vuela desde la "O" del título hasta una esquina mientras se baja por la página (como en las webs
 // de eventos deportivos). Abajo queda libre: rueda con el scroll, rebota y se patea con un toque.
 // Solo anima cuando hace falta (requestAnimationFrame se apaga quieto): no gasta batería.
-function BalonVolador({ slotRef }) {
+function BalonVolador({ slotRef, guia, onIr }) {
   const el = useRef(null)
+  const burbuja = useRef(null)
+  const guiaRef = useRef(guia)
+  useEffect(() => { guiaRef.current = guia })
   const capa = useRef(null)
   const st = useRef({ x: null, y: 0, vx: 0, vy: 0, rot: 0, ultimoScroll: 0, raf: 0, listo: false })
 
@@ -90,7 +94,20 @@ function BalonVolador({ slotRef }) {
         el.current.style.opacity = '1'
       }
       if (capa.current) capa.current.style.transform = `rotate(${s.rot + window.scrollY * 0.45}deg)`
-      return { w, dockX, libre: !(slot && slot.width > 0 && p < 1) }
+      const libre = !(slot && slot.width > 0 && p < 1)
+      const b = burbuja.current
+      if (b) {
+        const mostrar = libre && !!guiaRef.current
+        const bw = b.offsetWidth, bh = b.offsetHeight
+        const izq = x > w / 2 // el balón está a la derecha → la burbuja va a su izquierda
+        const bx = izq ? Math.max(8, x - bw - 12) : Math.min(w - bw - 8, x + TAM_DOCK + 12)
+        const by = Math.max(8, y + TAM_DOCK / 2 - bh / 2)
+        b.style.transform = `translate3d(${bx}px, ${by}px, 0) scale(${mostrar ? 1 : .85})`
+        b.style.opacity = mostrar ? '1' : '0'
+        b.style.pointerEvents = mostrar ? 'auto' : 'none'
+        b.dataset.lado = izq ? 'izq' : 'der'
+      }
+      return { w, dockX, libre }
     }
     const paso = () => {
       const { w, dockX } = pintar()
@@ -109,6 +126,7 @@ function BalonVolador({ slotRef }) {
       if (!moviendo) pintar()
     }
     s.arrancar = () => { if (!s.raf) s.raf = requestAnimationFrame(paso) }
+    s.pintarYa = () => { if (!s.raf) pintar() }
     let rafPintar = 0
     const alScroll = () => {
       const d = window.scrollY - s.ultimoScroll
@@ -133,6 +151,14 @@ function BalonVolador({ slotRef }) {
     }
   }, [slotRef])
 
+  const claveGuia = guia?.clave || ''
+  useEffect(() => {
+    const s = st.current
+    if (!claveGuia || !s.arrancar) return
+    if (window.scrollY > window.innerHeight * 0.55) { s.vy = -11; s.arrancar() } // saltico para llamar la atención
+  }, [claveGuia])
+  useEffect(() => { st.current.pintarYa?.() })
+
   function patear() {
     const s = st.current
     s.vy = -16 - Math.random() * 6
@@ -143,10 +169,22 @@ function BalonVolador({ slotRef }) {
   }
 
   return (
+    <>
+    <div ref={burbuja} role="status" aria-live="polite" onClick={() => { if (guia?.ir) onIr?.(guia.ir) }}
+      style={{ position: 'fixed', left: 0, top: 0, zIndex: 41, width: 'max-content', maxWidth: 'min(236px, calc(100vw - 100px))', background: '#fff', color: '#06120b', borderRadius: 18, padding: '10px 13px 11px', boxShadow: '0 14px 34px rgba(0,0,0,.45)', opacity: 0, transformOrigin: 'right center', transition: 'opacity .3s ease, transform .3s ease', cursor: guia?.ir ? 'pointer' : 'default', willChange: 'transform' }}>
+      {guia && (
+        <div key={guia.clave} style={{ animation: 'gmGuiaEntra .35s ease both' }}>
+          {guia.etiqueta && <div style={{ fontFamily: FB, fontWeight: 900, fontSize: '.72rem', letterSpacing: '.14em', color: '#0f9a4a' }}>{guia.etiqueta}</div>}
+          <div style={{ fontFamily: FB, fontWeight: 700, fontSize: '1.08rem', lineHeight: 1.15, marginTop: guia.etiqueta ? 2 : 0 }}>{guia.texto}</div>
+          {guia.boton && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 7, background: '#06120b', color: '#a7ff3a', borderRadius: 999, padding: '5px 11px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem' }}>{guia.boton} <ChevronRight size={15}/></div>}
+        </div>
+      )}
+    </div>
     <button type="button" ref={el} onClick={patear} aria-label="Patear el balón"
       style={{ position: 'fixed', left: 0, top: 0, width: TAM_BASE, height: TAM_BASE, padding: 0, border: 'none', background: 'none', zIndex: 40, cursor: 'pointer', opacity: 0, transformOrigin: '0 0', willChange: 'transform', filter: 'drop-shadow(0 14px 18px rgba(0,0,0,.55))', touchAction: 'manipulation', borderRadius: '50%' }}>
       <BalonReal capaRef={capa}/>
     </button>
+    </>
   )
 }
 
@@ -315,6 +353,7 @@ const WEB_FOTOS = {
       zonas: { 5: [[185, 412], [600, 410], [612, 905], [92, 908]], 7: [[676, 258], [1093, 258], [1212, 946], [655, 946]] }, // 7 = la grande (rayada), 5 = la pequeña
     },
     cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp' }, // (los archivos quedaron con el nombre cruzado)
+    ubicacion: { lat: 4.5356875, lng: -75.7065625, link: 'https://maps.app.goo.gl/DZLEw7Z5DoLDdrCK9' },
     galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
   },
 }
@@ -526,10 +565,51 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const nombre = escenario?.name || 'Complejo Deportivo El Gol'
   const abre = fmtHora12(horas[0]), cierra = fmtHora12(String((parseInt(horas[horas.length - 1], 10) + 1) % 24).padStart(2, '0') + ':00')
   const wa = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent('Hola, quiero reservar una cancha en ' + nombre)}` : null
-  const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre + ' ' + (escenario?.city || 'Armenia') + ' Quindío')}`
+  const mapa = fotos?.ubicacion?.link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre + ' ' + (escenario?.city || 'Armenia') + ' Quindío')}`
   const link = `golmebol.com/${slugWeb}`
   const libresPorCancha = useMemo(() => Object.fromEntries(libresDelDia(escenario, canchas, reservas, fecha).map(x => [x.cancha.slug, x.horas.length])), [escenario, canchas, reservas, fecha])
   const canchaActual = canchas.find(c => c.slug === cancha) || null
+
+  // ── El balón guía: según la parte de la página que se esté viendo, explica el paso a seguir ──
+  const pasoDia = useRef(null), pasoCancha = useRef(null), pasoHora = useRef(null), zonaFlyer = useRef(null), zonaMundo = useRef(null)
+  const [zona, setZona] = useState(null)
+  const [diaTocado, setDiaTocado] = useState(false)
+  const [canchaTocada, setCanchaTocada] = useState(false)
+  useEffect(() => {
+    let raf = 0
+    const ver = () => {
+      raf = 0
+      const h = window.innerHeight
+      const lista = [['dia', pasoDia], ['cancha', pasoCancha], ['hora', pasoHora], ['flyer', zonaFlyer], ['mundo', zonaMundo]]
+      let act = null
+      for (const [k, ref] of lista) {
+        const r = ref.current?.getBoundingClientRect()
+        if (r && r.height > 0 && r.top < h * .62 && r.bottom > h * .22) act = k
+      }
+      setZona(act)
+    }
+    const pedir = () => { if (!raf) raf = requestAnimationFrame(ver) }
+    pedir()
+    window.addEventListener('scroll', pedir, { passive: true })
+    window.addEventListener('resize', pedir)
+    return () => { window.removeEventListener('scroll', pedir); window.removeEventListener('resize', pedir); if (raf) cancelAnimationFrame(raf) }
+  }, [])
+  const variasCanchas = canchas.length > 1
+  const totalPasos = variasCanchas ? 3 : 2
+  const libresSel = libresPorCancha[cancha] || 0
+  let guia = null
+  if (zona === 'dia') guia = diaTocado
+    ? { clave: 'dia2', paso: 1, texto: variasCanchas ? '¡Listo el día! Ahora escoge la cancha.' : '¡Listo el día! Ahora toca una hora libre.', boton: 'Seguir', ir: variasCanchas ? 'cancha' : 'hora' }
+    : { clave: 'dia', paso: 1, texto: 'Primero escoge el DÍA que quieres jugar.' }
+  else if (zona === 'cancha' && variasCanchas) guia = canchaTocada
+    ? { clave: 'cancha2', paso: 2, texto: '¡Buena! Ahora toca una hora que diga LIBRE.', boton: 'Ver horas', ir: 'hora' }
+    : { clave: 'cancha', paso: 2, texto: 'Toca la CANCHA: Fútbol 5 o Fútbol 7.' }
+  else if (zona === 'hora' || (zona === 'cancha' && !variasCanchas)) guia = libresSel > 0
+    ? { clave: 'hora', paso: totalPasos, texto: 'Toca una hora LIBRE. Pones tu nombre y celular… ¡y a jugar!' }
+    : { clave: 'hora0', paso: totalPasos, texto: 'Ese día ya no quedan horas en esta cancha. Prueba otro día.', boton: 'Cambiar día', ir: 'dia' }
+  else if (zona === 'flyer') guia = { clave: 'flyer', texto: '¿Quieres compartir los horarios? Descarga el flyer.' }
+  else if (zona === 'mundo') guia = { clave: 'mundo', texto: 'Baja despacio y te llevo hasta la cancha.' }
+  if (guia && guia.paso) guia.etiqueta = `PASO ${guia.paso} DE ${totalPasos}`
   const libresHoy = useMemo(() => libresDelDia(escenario, canchas, reservas, todayStr()).reduce((n, x) => n + x.horas.length, 0), [escenario, canchas, reservas])
 
   async function descargarFlyer() {
@@ -557,11 +637,12 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const sec = { padding: '34px 18px 6px', maxWidth: 560, margin: '0 auto' }
 
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, color: C.texto, fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'hidden', paddingBottom: 110 }}>
+    <div style={{ minHeight: '100vh', background: C.bg, color: C.texto, fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'clip', paddingBottom: 110 }}>
       <style>{`
         @keyframes gmWebSube { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
         @keyframes gmWebZoom { from { transform: scale(1.02) } to { transform: scale(1.14) } }
         @keyframes gmGiraLento { to { transform: rotate(360deg) } }
+        @keyframes gmGuiaEntra { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
         @keyframes gmWebLatido { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,108,.55) } 50% { box-shadow: 0 0 0 10px rgba(43,212,108,0) } }
         .gmw-sube { animation: gmWebSube .6s ease both }
         .gmw-hora:active { transform: scale(.96) }
@@ -622,10 +703,11 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         <h2 style={{ ...titulo, fontSize: '2.6rem', marginTop: 4 }}>Horarios disponibles</h2>
 
         {/* Paso 1: el día — se puede reservar hasta un mes adelante, o cualquier fecha con "Otra fecha" */}
-        <SelectorDia dias={dias} fecha={fecha} onFecha={setFecha}/>
+        <div ref={pasoDia}><SelectorDia dias={dias} fecha={fecha} onFecha={f => { setFecha(f); setDiaTocado(true) }}/></div>
 
+        <div ref={pasoCancha}>
         {fotos?.mapa && canchas.length > 0 && (
-          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha}/>
+          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={c => { setCanchaSel(c); setCanchaTocada(true) }} libresPorCancha={libresPorCancha}/>
         )}
         {canchaActual && (
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
@@ -638,13 +720,15 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
             {canchas.map(c => {
               const act = c.slug === cancha
               return (
-                <button key={c.slug} type="button" onClick={() => setCanchaSel(c.slug)}
+                <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); setCanchaTocada(true) }}
                   style={{ height: 46, borderRadius: 10, border: 'none', cursor: 'pointer', background: act ? C.verde : 'transparent', color: act ? '#04100a' : C.texto2, fontFamily: FD, fontWeight: 900, fontSize: '1.15rem', textTransform: 'uppercase' }}>{c.nombre}</button>
               )
             })}
           </div>
         )}
+        </div>
 
+        <div ref={pasoHora}>
         {cargando && !escenario ? (
           <div style={{ marginTop: 18, color: C.muted, textAlign: 'center' }}>Cargando horarios…</div>
         ) : (
@@ -668,6 +752,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           </div>
         )}
         <div style={{ marginTop: 10, color: C.muted, fontSize: '.82rem' }}>Toca un horario libre para reservarlo. Se confirma por WhatsApp con la cancha.</div>
+        </div>
       </section>
 
       {/* ── Canchas ── */}
@@ -702,7 +787,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       </section>
 
       {/* ── Flyer para redes ── */}
-      <section id="flyer" style={sec}>
+      <section id="flyer" ref={zonaFlyer} style={sec}>
         <div style={{ background: `radial-gradient(120% 90% at 100% 0%, rgba(167,255,58,.18), transparent 60%), ${C.card}`, border: `1px solid ${C.borde}`, borderRadius: 22, padding: '20px 16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: C.verde2, fontFamily: FB, fontWeight: 800, letterSpacing: '.16em', fontSize: '.82rem' }}><Share2 size={16}/> PARA TUS REDES</div>
           <h2 style={{ ...titulo, fontSize: '2.1rem', marginTop: 6 }}>Flyer de horarios disponibles</h2>
@@ -735,7 +820,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </section>
       )}
 
-      {/* ── Ubicación y contacto ── */}
+      {/* ── Ubicación: mundo 3D que se acerca hasta la cancha ── */}
+      {fotos?.ubicacion ? (
+        <div ref={zonaMundo}>
+          <MundoUbicacion lat={fotos.ubicacion.lat} lng={fotos.ubicacion.lng} nombre={nombre.replace(/complejo deportivo/i, '').trim() || nombre} lugar={`${escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'}, Quindío`}
+            linkMapa={mapa} foto={fotos.mapa?.src || fotos.hero?.[0]} wa={wa} telefono={telefonoBonito(escenario?.whatsapp)} colores={C}/>
+        </div>
+      ) : (
       <section style={sec}>
         <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Encuéntranos</h2>
         <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
@@ -749,6 +840,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           )}
         </div>
       </section>
+      )}
 
       <footer style={{ textAlign: 'center', color: C.muted, fontSize: '.8rem', marginTop: 34 }}>
         Reservas y torneos con <Link to="/" style={{ color: C.verde2, fontWeight: 800, textDecoration: 'none' }}>GOLMEBOL</Link>
@@ -762,7 +854,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </button>
       </div>
 
-      <BalonVolador slotRef={slotBalon}/>
+      <BalonVolador slotRef={slotBalon} guia={guia} onIr={k => ({ dia: pasoDia, cancha: pasoCancha, hora: pasoHora })[k]?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}/>
     </div>
   )
 }
