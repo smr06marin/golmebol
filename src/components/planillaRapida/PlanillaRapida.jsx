@@ -138,6 +138,9 @@ const COLOR_VIS_PAPEL = '#d93025'
 // vista="papel": MISMO motor (guardado en vivo, cronómetro, varios celulares,
 // cierre, estadísticas, penales) pero con la pantalla de la hoja de papel
 // (planillaPapel/PantallaPapel.jsx): Documento, Nombre, N°, Amarilla, Roja, GOL.
+// Ningún partido dura más de 3 horas: un cronómetro por encima de esto viene de un borrador viejo y se descarta.
+const TOPE_RELOJ_SEG = 3 * 3600
+
 export default function PlanillaRapida({ partido, onClose, onGuardarResultado, vista, oculta = false, onCambiarProfesional }) {
   // Mientras la planilla está abierta se esconden el título y el menú de abajo del panel y el botón de Ayuda:
   // la planilla ocupa toda la pantalla (así su botón de «Atrás» y la ✕ nunca quedan tapados). Ver index.css.
@@ -375,21 +378,22 @@ export default function PlanillaRapida({ partido, onClose, onGuardarResultado, v
       relojVRef.current = relojRemoto
       relojAutorRef.current = snap.relojAutor || ''
       pararAlarma()
-      const segs = typeof snap.segundos === 'number' ? snap.segundos : 0
-      inicioEpochRef.current = snap.corriendo ? Date.now() - segs * 1000 : null
+      const segsSnap = typeof snap.segundos === 'number' ? snap.segundos : 0
+      const segs = segsSnap > TOPE_RELOJ_SEG ? 0 : segsSnap // reloj imposible (borrador viejo de otro celular): se ignora
+      inicioEpochRef.current = snap.corriendo && segsSnap <= TOPE_RELOJ_SEG ? Date.now() - segs * 1000 : null
       if (typeof snap.duracionMinutos === 'number') setDuracionMinutos(snap.duracionMinutos)
       if (typeof snap.periodo === 'number') setPeriodo(snap.periodo)
       setSegundos1T(typeof snap.segundos1T === 'number' ? snap.segundos1T : null)
       setTiempoAgotado(!!snap.tiempoAgotado)
       if (snap.finTiempoEn) setFinTiempoEn(snap.finTiempoEn)
       setSegundos(segs)
-      setCorriendo(!!snap.corriendo)
+      setCorriendo(!!snap.corriendo && segsSnap <= TOPE_RELOJ_SEG)
     } else if (relojRemoto === relojVRef.current && snap.corriendo && snap.relojAutor && snap.relojAutor === snap.autor && inicioEpochRef.current != null) {
       // Corrección de deriva: el celular que arrancó el reloj manda sus
       // segundos exactos; si el mío se separó más de 2 s, me ajusto.
       const segsRemotos = typeof snap.segundos === 'number' ? snap.segundos : null
       const misSegs = Math.floor((Date.now() - inicioEpochRef.current) / 1000)
-      if (segsRemotos != null && Math.abs(segsRemotos - misSegs) > 2) {
+      if (segsRemotos != null && segsRemotos <= TOPE_RELOJ_SEG && Math.abs(segsRemotos - misSegs) > 2) {
         inicioEpochRef.current = Date.now() - segsRemotos * 1000
         setSegundos(segsRemotos)
       }
@@ -885,10 +889,15 @@ export default function PlanillaRapida({ partido, onClose, onGuardarResultado, v
     // muestra lo que realmente debería marcar y sigue corriendo solo, en vez
     // de quedar pausado y atrasado en lo último que se alcanzó a guardar.
     let segs = typeof snap.segundos === 'number' ? snap.segundos : 0
-    if (snap.corriendo && snap.savedAt) {
+    // Un cronómetro con más de 3 horas es un borrador viejo (quedó corriendo días atrás): sin esto
+    // los goles y tarjetas salían con minutos absurdos como "8833:03". Se arranca de cero y en pausa.
+    let relojViejo = segs > TOPE_RELOJ_SEG
+    if (snap.corriendo && snap.savedAt && !relojViejo) {
       const transcurrido = Math.floor((Date.now() - new Date(snap.savedAt).getTime()) / 1000)
-      if (transcurrido > 0) segs += transcurrido
+      if (transcurrido > TOPE_RELOJ_SEG) relojViejo = true
+      else if (transcurrido > 0) segs += transcurrido
     }
+    if (relojViejo) { segs = 0; snap = { ...snap, corriendo: false, tiempoAgotado: false } }
     // (si el tiempo ya se cumplió y no lo cerraron, sigue corriendo en EXTRA)
     inicioEpochRef.current = null
     setSegundos(segs)

@@ -14,7 +14,7 @@ import { PREGUNTAS_PAPEL } from '../../lib/planillaPapel'
 // · Amarilla / Roja: DOBLE TOQUE (dos toques seguidos) para anotarla con el
 //             minuto del cronómetro. Un toque suelto solo avisa "otra vez".
 // · GOL:      cada toque suma UN gol con el minuto del cronómetro.
-// · Tocar un minuto (o una tarjeta) anotado lo quita (pide confirmar).
+// · Cada gol o tarjeta anotada muestra su minuto con una ✕: tocarla lo quita (pide confirmar).
 // En pantalla ancha se ven los dos equipos lado a lado como en el papel; en
 // celular se ve un equipo a la vez (pestañas arriba) para que se pueda tocar
 // cómodo. Todo lo que se anota se guarda y se ve en vivo, igual que antes.
@@ -145,12 +145,15 @@ function BotonGol({ cantidad, desactivado, onGol }) {
   )
 }
 
+// Cada gol o tarjeta anotada sale con su minuto y una ✕ para quitarla (por si se marcó por error).
 function Chip({ evento, color, texto, nombre, onQuitar }) {
+  const min = etiquetaMinuto(evento)
   return (
-    <button type="button" onClick={() => { if (window.confirm(`¿Quitar ${texto} del ${etiquetaMinuto(evento)}${nombre ? ` de ${nombre}` : ''}?`)) onQuitar(evento.id) }}
-      title="Tocar para quitar"
-      style={{ background: color, border: 'none', borderRadius: '5px', padding: '1px 5px', fontSize: '.62rem', fontWeight: '800', color: color === AMARILLA ? TINTA : '#fff', cursor: 'pointer', lineHeight: 1.35 }}>
-      {etiquetaMinuto(evento)}
+    <button type="button" onClick={() => { if (window.confirm(`¿Quitar ${texto}${min ? ` del ${min}` : ''}${nombre ? ` de ${nombre}` : ''}?`)) onQuitar(evento.id) }}
+      title={`Quitar ${texto}`} aria-label={`Quitar ${texto}${min ? ` del ${min}` : ''}`}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: color, border: 'none', borderRadius: '6px', padding: '2px 3px 2px 6px', fontSize: '.64rem', fontWeight: '800', color: color === AMARILLA ? TINTA : '#fff', cursor: 'pointer', lineHeight: 1.35, minHeight: '24px', touchAction: 'manipulation' }}>
+      <span>{min || (evento.tipo === 'goal' ? 'Gol' : 'Tarjeta')}</span>
+      <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '16px', height: '16px', borderRadius: '50%', background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: '.7rem', fontWeight: '900', lineHeight: 1 }}>✕</span>
     </button>
   )
 }
