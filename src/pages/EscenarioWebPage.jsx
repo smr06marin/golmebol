@@ -260,6 +260,116 @@ async function crearFlyer({ escenario, libres, fecha, link, logoUrl }) {
   return await new Promise(res => cv.toBlob(res, 'image/png'))
 }
 
+// ── Fotos reales de cada escenario (public/escenarios/<slug>/) ──────────────
+// mapa: foto aérea con el contorno de cada cancha (en píxeles de la foto) para el selector interactivo.
+// Las canchas se reconocen por el número de su nombre en Golmebol ("Cancha 5" → '5').
+const WEB_FOTOS = {
+  elgol: {
+    hero: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/hero-3.webp'],
+    mapa: {
+      src: '/escenarios/elgol/mapa.webp', w: 1276, h: 1145,
+      zonas: { 7: [[185, 412], [600, 410], [612, 905], [92, 908]], 5: [[676, 258], [1093, 258], [1212, 946], [655, 946]] },
+    },
+    cancha: { 5: '/escenarios/elgol/cancha-5.webp', 7: '/escenarios/elgol/cancha-7.webp' },
+    galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
+  },
+}
+const numCancha = c => (String(c?.nombre || '').match(/\d+/) || [''])[0]
+
+// Portada: las fotos pasan solas con zoom lento (efecto cine) y se mueven un poco con el scroll
+function HeroFotos({ fotos, fallback }) {
+  const lista = fotos?.length ? fotos : fallback ? [fallback] : []
+  const [i, setI] = useState(0)
+  const capa = useRef(null)
+  useEffect(() => {
+    if (lista.length < 2) return
+    const t = setInterval(() => setI(x => (x + 1) % lista.length), 5200)
+    return () => clearInterval(t)
+  }, [lista.length])
+  useEffect(() => {
+    let raf = 0
+    const mover = () => { raf = 0; if (capa.current) capa.current.style.transform = `translate3d(0, ${Math.min(window.scrollY, 900) * 0.28}px, 0)` }
+    const alScroll = () => { if (!raf) raf = requestAnimationFrame(mover) }
+    window.addEventListener('scroll', alScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', alScroll); if (raf) cancelAnimationFrame(raf) }
+  }, [])
+  if (!lista.length) return null
+  return (
+    <div ref={capa} style={{ position: 'absolute', inset: '-4% 0 0', willChange: 'transform' }}>
+      {lista.map((src, k) => (
+        <img key={src} src={src} alt="" loading={k === 0 ? 'eager' : 'lazy'} decoding="async"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: k === i ? .78 : 0, transition: 'opacity 1.4s ease',
+            animation: k === i ? 'gmWebZoom 6.5s ease-out both' : 'none' }}/>
+      ))}
+    </div>
+  )
+}
+
+// Selector interactivo sobre la foto aérea: la cancha escogida se ilumina y la otra se oscurece
+function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha }) {
+  const zonas = canchas.map(c => ({ c, pts: mapa.zonas[numCancha(c)] })).filter(z => z.pts)
+  if (!zonas.length) return null
+  const rect = `M0 0H${mapa.w}V${mapa.h}H0Z`
+  const poli = pts => 'M' + pts.map(p => p.join(' ')).join('L') + 'Z'
+  const centro = pts => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length]
+  return (
+    <div style={{ position: 'relative', marginTop: 16, borderRadius: 22, overflow: 'hidden', border: `1px solid ${C.borde}`, boxShadow: '0 18px 40px rgba(0,0,0,.45)' }}>
+      <svg viewBox={`0 0 ${mapa.w} ${mapa.h}`} style={{ display: 'block', width: '100%', height: 'auto', background: '#020604' }}>
+        <image href={mapa.src} x="0" y="0" width={mapa.w} height={mapa.h} preserveAspectRatio="xMidYMid slice"/>
+        {/* oscurece todo menos la cancha escogida */}
+        {zonas.map(({ c, pts }) => (
+          <path key={'o' + c.slug} d={rect + poli(pts)} fillRule="evenodd" fill="rgba(2,8,5,.62)"
+            style={{ opacity: c.slug === cancha ? 1 : 0, transition: 'opacity .45s ease', pointerEvents: 'none' }}/>
+        ))}
+        {zonas.map(({ c, pts }) => {
+          const act = c.slug === cancha
+          const [x, y] = centro(pts)
+          const libres = libresPorCancha[c.slug] ?? 0
+          return (
+            <g key={c.slug} onClick={() => onElegir(c.slug)} style={{ cursor: 'pointer' }}>
+              <path d={poli(pts)} fill={act ? 'rgba(167,255,58,.10)' : 'rgba(0,0,0,0)'} stroke={act ? C.verde2 : 'rgba(255,255,255,.35)'} strokeWidth={act ? 9 : 4}
+                strokeDasharray={act ? '0' : '18 14'} style={{ transition: 'all .35s ease', filter: act ? 'drop-shadow(0 0 14px rgba(167,255,58,.9))' : 'none' }}/>
+              <g transform={`translate(${x} ${y})`} style={{ transition: 'opacity .3s', opacity: act ? 1 : .85 }}>
+                <rect x="-185" y="-82" width="370" height="164" rx="32" fill={act ? C.verde2 : 'rgba(4,14,9,.82)'} stroke={act ? 'none' : 'rgba(255,255,255,.4)'} strokeWidth="3"/>
+                <text x="0" y="-6" textAnchor="middle" fontFamily={FD} fontWeight="900" fontSize="78" fill={act ? '#04100a' : '#fff'}>{`FÚTBOL ${numCancha(c)}`}</text>
+                <text x="0" y="52" textAnchor="middle" fontFamily={FB} fontWeight="800" fontSize="48" fill={act ? '#04100a' : C.verde2}>{libres ? `${libres} libres` : 'Sin libres'}</text>
+              </g>
+            </g>
+          )
+        })}
+      </svg>
+      <div style={{ position: 'absolute', left: 12, top: 12, background: 'rgba(4,14,9,.8)', border: `1px solid ${C.borde}`, color: C.texto2, borderRadius: 999, padding: '5px 10px', fontSize: '.74rem', fontWeight: 800, backdropFilter: 'blur(6px)' }}>
+        Toca una cancha
+      </div>
+    </div>
+  )
+}
+
+// Galería: se desliza con el dedo; al tocar una foto se ve en grande
+function Galeria({ fotos }) {
+  const [abierta, setAbierta] = useState(null)
+  if (!fotos?.length) return null
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 10, overflowX: 'auto', scrollSnapType: 'x mandatory', margin: '14px -18px 0', padding: '0 18px 6px', scrollbarWidth: 'none' }}>
+        {fotos.map((src, k) => (
+          <button key={src + k} type="button" onClick={() => setAbierta(src)}
+            style={{ flexShrink: 0, width: '78%', maxWidth: 360, aspectRatio: '4 / 3', borderRadius: 18, overflow: 'hidden', border: `1px solid ${C.borde}`, padding: 0, background: C.card, scrollSnapAlign: 'center', cursor: 'zoom-in' }}>
+            <img src={src} alt="Complejo Deportivo El Gol" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}/>
+          </button>
+        ))}
+      </div>
+      {abierta && (
+        <div onClick={() => setAbierta(null)} role="dialog" aria-label="Foto"
+          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(0,0,0,.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 14, animation: 'gmWebSube .25s ease both' }}>
+          <img src={abierta} alt="" style={{ maxWidth: '100%', maxHeight: '88vh', borderRadius: 14 }}/>
+          <div style={{ position: 'absolute', top: 16, right: 18, color: '#fff', fontWeight: 900, fontSize: '1.6rem' }}>✕</div>
+        </div>
+      )}
+    </>
+  )
+}
+
 // Letra caligráfica del flyer: se carga solo en esta página
 function useFuenteCaligrafica() {
   useEffect(() => {
@@ -273,6 +383,7 @@ function useFuenteCaligrafica() {
 
 export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoUrl = null }) {
   useFuenteCaligrafica()
+  const fotos = WEB_FOTOS[slugWeb] || null
   const clave = 'web_escenario_' + escenarioId
   const cache = leerCacheRapido(clave, 30 * 60 * 1000)
   const [escenario, setEscenario] = useState(cache?.escenario || null)
@@ -314,6 +425,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const wa = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent('Hola, quiero reservar una cancha en ' + nombre)}` : null
   const mapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre + ' ' + (escenario?.city || 'Armenia') + ' Quindío')}`
   const link = `golmebol.com/${slugWeb}`
+  const libresPorCancha = useMemo(() => Object.fromEntries(libresDelDia(escenario, canchas, reservas, fecha).map(x => [x.cancha.slug, x.horas.length])), [escenario, canchas, reservas, fecha])
+  const canchaActual = canchas.find(c => c.slug === cancha) || null
   const libresHoy = useMemo(() => libresDelDia(escenario, canchas, reservas, todayStr()).reduce((n, x) => n + x.horas.length, 0), [escenario, canchas, reservas])
 
   async function descargarFlyer() {
@@ -344,6 +457,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
     <div style={{ minHeight: '100vh', background: C.bg, color: C.texto, fontFamily: "'Inter', system-ui, sans-serif", overflowX: 'hidden', paddingBottom: 110 }}>
       <style>{`
         @keyframes gmWebSube { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
+        @keyframes gmWebZoom { from { transform: scale(1.02) } to { transform: scale(1.14) } }
         @keyframes gmWebLatido { 0%,100% { box-shadow: 0 0 0 0 rgba(43,212,108,.55) } 50% { box-shadow: 0 0 0 10px rgba(43,212,108,0) } }
         .gmw-sube { animation: gmWebSube .6s ease both }
         .gmw-hora:active { transform: scale(.96) }
@@ -351,7 +465,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
 
       {/* ── Portada ── */}
       <header style={{ position: 'relative', minHeight: '86vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', padding: '0 18px 34px', overflow: 'hidden' }}>
-        {escenario?.imagen_fondo_url && <img src={escenario.imagen_fondo_url} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: .55 }} loading="eager"/>}
+        <HeroFotos fotos={fotos?.hero} fallback={escenario?.imagen_fondo_url}/>
         <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, rgba(7,19,12,.2) 0%, rgba(7,19,12,.55) 45%, ${C.bg} 96%)` }}/>
         <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(120deg, rgba(167,255,58,.04) 0 2px, transparent 2px 22px)' }}/>
         <div className="gmw-sube" style={{ position: 'relative', maxWidth: 560, margin: '0 auto', width: '100%' }}>
@@ -397,6 +511,15 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           })}
         </div>
 
+        {fotos?.mapa && canchas.length > 0 && (
+          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha}/>
+        )}
+        {canchaActual && (
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
+            <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase', lineHeight: 1 }}>Fútbol {numCancha(canchaActual) || ''} <span style={{ color: C.muted, fontSize: '1rem', fontFamily: FB }}>· {canchaActual.nombre}</span></div>
+            <div style={{ color: C.verde2, fontWeight: 800, fontSize: '.95rem', whiteSpace: 'nowrap' }}>{fmtMoney(canchaActual.precio_hora)}/hora</div>
+          </div>
+        )}
         {canchas.length > 1 && (
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(${canchas.length}, 1fr)`, gap: 6, marginTop: 14, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
             {canchas.map(c => {
@@ -438,7 +561,20 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       <section style={sec}>
         <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Nuestras canchas</h2>
         <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
-          {canchas.map(c => (
+          {canchas.map(c => fotos?.cancha?.[numCancha(c)] ? (
+            <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
+              style={{ position: 'relative', display: 'block', width: '100%', aspectRatio: '16 / 10', borderRadius: 20, overflow: 'hidden', border: `1px solid ${C.borde}`, padding: 0, cursor: 'pointer', textAlign: 'left', background: C.card }}>
+              <img src={fotos.cancha[numCancha(c)]} alt={c.nombre} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}/>
+              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(4,14,9,0) 35%, rgba(4,14,9,.92) 100%)' }}/>
+              <div style={{ position: 'absolute', left: 16, right: 16, bottom: 14, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, color: C.texto }}>
+                <div>
+                  <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '2rem', textTransform: 'uppercase', lineHeight: .95 }}>Fútbol {numCancha(c)}</div>
+                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{c.nombre} · {fmtMoney(c.precio_hora)} la hora</div>
+                </div>
+                <span style={{ background: C.verde2, color: '#04100a', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem', whiteSpace: 'nowrap' }}>Ver horarios</span>
+              </div>
+            </button>
+          ) : (
             <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
               style={{ display: 'flex', alignItems: 'center', gap: 14, background: `linear-gradient(120deg, ${C.card}, ${C.bg2})`, border: `1px solid ${C.borde}`, borderRadius: 18, padding: '16px 16px', color: C.texto, cursor: 'pointer', textAlign: 'left' }}>
               <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{(c.nombre || '').replace(/\D/g, '') || '⚽'}</div>
@@ -476,6 +612,15 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           {avisoFlyer && <div style={{ marginTop: 10, fontSize: '.88rem', fontWeight: 700, color: avisoFlyer.startsWith('¡') ? C.verde2 : C.rojo }}>{avisoFlyer}</div>}
         </div>
       </section>
+
+      {/* ── Galería ── */}
+      {fotos?.galeria?.length > 0 && (
+        <section style={sec}>
+          <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Así es El Gol</h2>
+          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6 }}>Canchas sintéticas iluminadas, listas para jugar de noche.</div>
+          <Galeria fotos={fotos.galeria}/>
+        </section>
+      )}
 
       {/* ── Ubicación y contacto ── */}
       <section style={sec}>
