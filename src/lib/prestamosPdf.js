@@ -13,7 +13,8 @@ const mediosTxt = p => (p.medios?.length ? p.medios : [{ medio: 'efectivo', valo
   .filter(m => Number(m.valor) > 0).map(m => `${MEDIO_TXT[m.medio] || m.medio} ${pesos(m.valor)}`).join(' + ')
 
 // filas: [{ p, c, e }] de la planilla de ese día · pagosDia: pagos con fecha = ese día · prestamos: todos los préstamos
-export function descargarPdfDelDia({ fecha, filas, pagosDia, prestamos, porCliente, resumen, usuario }) {
+export function descargarPdfDelDia({ fecha, filas, pagosDia, noPagosDia = [], prestamos, porCliente, resumen, usuario }) {
+  const noPago = id => noPagosDia.some(x => x.prestamo_id === id)
   const generado = new Date().toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'long', timeStyle: 'short' })
   const d = nuevoPdf({ pie: `Préstamos · respaldo del ${fecha} · generado ${generado}` })
   const dia = fechaLarga(fecha).replace(/^./, l => l.toUpperCase())
@@ -31,6 +32,7 @@ export function descargarPdfDelDia({ fecha, filas, pagosDia, prestamos, porClien
     porMedio[m.medio] = (porMedio[m.medio] || 0) + Number(m.valor)
   }))
   Object.entries(porMedio).forEach(([m, v]) => d.par(`   ${MEDIO_TXT[m] || m}`, pesos(v)))
+  d.par('Marcados "no pagó"', String(noPagosDia.length), { fondo: '#fde8e8' })
   d.par('Atrasados', `${resumen.atrasados} · ${pesos(resumen.deudaAtraso)}`, { fondo: '#fde8e8' })
   d.par('Les faltó pagar ese día', `${resumen.pendientes} · ${pesos(resumen.faltaHoy)}`, { fondo: '#fff3dc' })
   d.par('Prestado activo', pesos(resumen.prestadoActivo))
@@ -49,11 +51,11 @@ export function descargarPdfDelDia({ fecha, filas, pagosDia, prestamos, porClien
         `${c?.nombre || 'Cliente'}${p.renovacion_de ? ' (renovó)' : ''}`,
         FRECUENCIAS[e.frec]?.t || 'Diario',
         pesos(p.monto), pesos(e.total), pesos(e.cuota),
-        e.pagadoDia ? pesos(e.pagadoDia) : '—',
+        e.pagadoDia ? pesos(e.pagadoDia) : noPago(p.id) ? 'NO PAGÓ' : '—',
         pesos(e.saldo),
         e.tipo === 'atrasado' ? `Debe ${e.cuotasAtraso} ${e.cuotasAtraso === 1 ? FRECUENCIAS[e.frec].cada : FRECUENCIAS[e.frec].cadaPl} · ${pesos(e.atraso)}` : (ESTADO_TXT[e.tipo] || e.tipo),
       ],
-      fondo: e.tipo === 'atrasado' ? '#fdf0f0' : null,
+      fondo: (e.tipo === 'atrasado' || (!e.pagadoDia && noPago(p.id))) ? '#fdf0f0' : null,
     })),
     { size: 8 },
   )

@@ -482,8 +482,12 @@ function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onD
           </button>
         ))}
       </div>
+      <button type="button" disabled={!!guardando} onClick={onDividir}
+        style={{ width: '100%', height: 64, marginTop: 10, borderRadius: 16, border: `2px dashed ${C.morado}`, background: C.moradoSuave, color: C.morado, fontWeight: 900, fontSize: '1.1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        <span style={{ fontSize: '1.3rem' }}>➗</span> Pagó en dos (ej: efectivo + Nequi)
+      </button>
       {error && <div style={{ marginTop: 12, color: C.rojo, fontWeight: 700 }}>{error}</div>}
-      <button type="button" onClick={onDividir} style={{ ...btn(C.moradoSuave, C.morado), width: '100%', marginTop: 12 }}>Otro valor, otra fecha o dividir el pago</button>
+      <button type="button" onClick={onDividir} style={{ ...btn('transparent', C.texto2), width: '100%', marginTop: 6, fontSize: '.95rem', textDecoration: 'underline' }}>Pagó otro valor o en otra fecha</button>
     </Ventana>
   )
 }
@@ -491,6 +495,10 @@ function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onD
 // ═══════════════════════ Detalle de un préstamo (pagos, días e historial) ═══════════════════════
 function textoCambio(h) {
   const a = h.antes, d = h.despues
+  if (h.tabla === 'prest_no_pagos') {
+    if (h.accion === 'crear') return `✗ Marcado: NO pagó (${fechaCorta(d?.fecha)})${d?.nota ? ' · ' + d.nota : ''}`
+    return `Quitó el "no pagó" del ${fechaCorta(a?.fecha)}`
+  }
   if (h.tabla === 'prest_pagos') {
     const cuando = x => `${fechaCorta(x?.fecha)}${x?.hora ? ' ' + horaBonita(x.hora) : ''}`
     if (h.accion === 'crear') return `Pago de ${pesos(d?.valor)} (${cuando(d)})${d?.medios?.length ? ' · ' + textoMedios(d.medios) : ''}`
@@ -512,7 +520,7 @@ function textoCambio(h) {
   return `Préstamo: ${cambios.join(' · ') || 'editado'}`
 }
 
-function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, onRenovar }) {
+function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar }) {
   const e = estadoPrestamo(prestamo, pagos, fecha)
   const [historial, setHistorial] = useState(null)
   const [editando, setEditando] = useState(false)
@@ -615,14 +623,14 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
       </div>
 
       <h3 style={{ margin: '20px 0 8px', color: C.texto }}>{e.frec === 'diario' ? 'Días de cobro' : `Cuotas ${f.t.toLowerCase()}es`}</h3>
-      <div style={{ color: C.muted, fontSize: '.85rem', marginBottom: 8 }}>Verde: cubierta · Rojo: vencida sin pagar{e.frec !== 'diario' ? ' · Gris: todavía no toca' : ''}. (Domingos y festivos no cuentan.)</div>
+      <div style={{ color: C.muted, fontSize: '.85rem', marginBottom: 8 }}>Verde: cubierta · Rojo: vencida sin pagar · ✗: marcado "no pagó"{e.frec !== 'diario' ? ' · Gris: todavía no toca' : ''}. (Domingos y festivos no cuentan.)</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {visibles.length === 0 && <span style={{ color: C.muted }}>Todavía no empieza a cobrar ({fechaLarga(prestamo.fecha_inicio)}).</span>}
         {visibles.map(x => {
           const col = x.ok ? [C.verdeSuave, C.verde] : (x.vencida || (e.frec === 'diario' && x.hoy)) ? [C.rojoSuave, C.rojo] : x.hoy ? [C.ambarSuave, C.ambar] : ['#eeeeee', C.texto2]
           return (
             <span key={x.n} style={{ padding: '6px 9px', borderRadius: 10, fontSize: '.85rem', fontWeight: 800, background: col[0], color: col[1] }}>
-              {e.frec === 'diario' ? fechaCorta(x.fecha) : `${x.n}ª · ${fechaCorta(x.fecha)} · ${pesos(x.valor)}`}
+              {e.frec === 'diario' ? fechaCorta(x.fecha) : `${x.n}ª · ${fechaCorta(x.fecha)} · ${pesos(x.valor)}`}{noPagos.some(m => m.fecha === x.fecha) ? ' ✗' : ''}
             </span>
           )
         })}
@@ -807,6 +815,8 @@ export default function PrestamosPage() {
   const [detalleId, setDetalleId] = useState(null)
   const [pagoAbierto, setPagoAbierto] = useState(null) // { prestamoId, pago? }
   const [rapidoId, setRapidoId] = useState(null)
+  const [noPagos, setNoPagos] = useState([])
+  const [marcandoId, setMarcandoId] = useState(null)
   const [renovarId, setRenovarId] = useState(null)
   const [verEjercicio, setVerEjercicio] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
@@ -828,12 +838,13 @@ export default function PrestamosPage() {
   const tieneAcceso = acceso && acceso.email === emailSesion ? acceso.ok : null
 
   const cargar = useCallback(async () => {
-    const [c, p, g] = await Promise.all([
+    const [c, p, g, n] = await Promise.all([
       supabase.from('prest_clientes').select('*').order('nombre'),
       supabase.from('prest_prestamos').select('*').neq('estado', 'anulado').order('created_at'),
       supabase.from('prest_pagos').select('*').order('fecha'),
+      supabase.from('prest_no_pagos').select('*'),
     ])
-    setClientes(c.data || []); setPrestamos(p.data || []); setPagos(g.data || [])
+    setClientes(c.data || []); setPrestamos(p.data || []); setPagos(g.data || []); setNoPagos(n.error ? [] : (n.data || []))
     setCargando(false)
   }, [])
   useEffect(() => {
@@ -865,19 +876,21 @@ export default function PrestamosPage() {
   [prestamos, porCliente, pagosDe, fecha, filtro])
 
   const resumen = useMemo(() => {
-    const r = { atrasados: 0, deudaAtraso: 0, pendientes: 0, faltaHoy: 0, cobradoDia: 0, pagaronDia: 0, prestadoActivo: 0, porCobrar: 0 }
+    const r = { atrasados: 0, deudaAtraso: 0, pendientes: 0, faltaHoy: 0, cobradoDia: 0, pagaronDia: 0, prestadoActivo: 0, porCobrar: 0, noPagaron: 0 }
     filas.forEach(({ e, p }) => {
+      if (!e.pagadoDia && noPagos.some(x => x.prestamo_id === p.id && x.fecha === fecha)) r.noPagaron++
       if (e.tipo === 'atrasado') { r.atrasados++; r.deudaAtraso += e.atraso }
       if (e.faltaHoy > 0) { r.pendientes++; r.faltaHoy += e.faltaHoy }
       if (e.pagadoDia > 0) { r.pagaronDia++; r.cobradoDia += e.pagadoDia }
       if (e.saldo > 0) { r.prestadoActivo += Number(p.monto); r.porCobrar += e.saldo }
     })
     return r
-  }, [filas])
+  }, [filas, noPagos, fecha])
 
   const ORDEN = { atrasado: 0, pendiente: 1, aldia: 2, espera: 3, pagado: 4 }
+  const noPagoDe = (prestamoId, dia) => noPagos.find(x => x.prestamo_id === prestamoId && x.fecha === dia)
   const visibles = filas
-    .filter(f => filtro === 'todos' || (filtro === 'atrasados' && f.e.tipo === 'atrasado') || (filtro === 'pendientes' && f.e.faltaHoy > 0) || (filtro === 'aldia' && f.e.tipo === 'aldia') || (filtro === 'pagados' && f.e.tipo === 'pagado') || (filtro === 'pagaron' && f.e.pagadoDia > 0))
+    .filter(f => filtro === 'todos' || (filtro === 'atrasados' && f.e.tipo === 'atrasado') || (filtro === 'pendientes' && f.e.faltaHoy > 0) || (filtro === 'aldia' && f.e.tipo === 'aldia') || (filtro === 'pagados' && f.e.tipo === 'pagado') || (filtro === 'pagaron' && f.e.pagadoDia > 0) || (filtro === 'nopagaron' && !f.e.pagadoDia && !!noPagoDe(f.p.id, fecha)))
     .filter(f => !buscar.trim() || (f.c?.nombre || '').toLowerCase().includes(buscar.trim().toLowerCase()))
     .sort((a, b) => (ORDEN[a.e.tipo] - ORDEN[b.e.tipo]) || (b.e.atraso - a.e.atraso) || (a.c?.nombre || '').localeCompare(b.c?.nombre || ''))
 
@@ -890,7 +903,19 @@ export default function PrestamosPage() {
     const d = deshacer
     setDeshacer(null)
     if (!d?.id) return
-    await supabase.from('prest_pagos').delete().eq('id', d.id)
+    await supabase.from(d.tabla || 'prest_pagos').delete().eq('id', d.id)
+    cargar()
+  }
+  async function marcarNoPago(p, nombre) {
+    setMarcandoId(p.id)
+    const { data, error } = await supabase.from('prest_no_pagos').insert({ prestamo_id: p.id, fecha }).select('id').single()
+    setMarcandoId(null)
+    if (error) { setDeshacer({ id: null, texto: 'No se pudo marcar. Intenta otra vez.' }); return }
+    setDeshacer({ id: data?.id, tabla: 'prest_no_pagos', texto: `${nombre}: marcado NO pagó` })
+    cargar()
+  }
+  async function quitarNoPago(marca) {
+    await supabase.from('prest_no_pagos').delete().eq('id', marca.id)
     cargar()
   }
 
@@ -956,7 +981,7 @@ export default function PrestamosPage() {
           <span style={{ color: C.texto2 }}>Por cobrar <b style={{ color: C.morado }}>{pesos(resumen.porCobrar)}</b></span>
         </div>
         <button type="button" disabled={cargando}
-          onClick={() => descargarPdfDelDia({ fecha, filas, pagosDia: pagos.filter(x => x.fecha === fecha), prestamos, porCliente, resumen, usuario: sesion.user?.email?.replace('@golmebol.com', '') })}
+          onClick={() => descargarPdfDelDia({ fecha, filas, noPagosDia: noPagos.filter(x => x.fecha === fecha), pagosDia: pagos.filter(x => x.fecha === fecha), prestamos, porCliente, resumen, usuario: sesion.user?.email?.replace('@golmebol.com', '') })}
           style={{ ...btn('#fff', C.morado), width: '100%', marginTop: 8, border: `1.5px solid ${C.morado}`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: cargando ? .5 : 1 }}>
           📄 Descargar PDF del día (respaldo)
         </button>
@@ -964,7 +989,7 @@ export default function PrestamosPage() {
         {/* Buscar y filtros */}
         <input value={buscar} onChange={e => setBuscar(e.target.value)} placeholder="Buscar cliente…" style={{ ...input, marginTop: 12 }}/>
         <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginTop: 8, paddingBottom: 4 }}>
-          {[['todos', 'Todos'], ['atrasados', 'Atrasados'], ['pendientes', 'Faltan'], ['aldia', 'Al día'], ['pagaron', 'Pagaron'], ['pagados', 'Terminaron']].map(([k, t]) => (
+          {[['todos', 'Todos'], ['atrasados', 'Atrasados'], ['pendientes', 'Faltan'], ['nopagaron', `No pagaron${resumen.noPagaron ? ' (' + resumen.noPagaron + ')' : ''}`], ['aldia', 'Al día'], ['pagaron', 'Pagaron'], ['pagados', 'Terminaron']].map(([k, t]) => (
             <button key={k} type="button" onClick={() => setFiltro(k)} style={{ flexShrink: 0, height: 38, padding: '0 14px', borderRadius: 999, border: `1.5px solid ${filtro === k ? C.morado : C.borde}`, background: filtro === k ? C.morado : '#fff', color: filtro === k ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{t}</button>
           ))}
         </div>
@@ -1000,12 +1025,19 @@ export default function PrestamosPage() {
               </button>
               {e.saldo > 0 && (
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  {e.pagadoDia > 0 ? (
+                  {e.pagadoDia > 0 ? (<>
                     <div style={{ flex: 1, height: 48, borderRadius: 14, background: C.verdeSuave, color: C.verde, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓ Pagó {pesos(e.pagadoDia)}</div>
-                  ) : (
-                    <button type="button" disabled={(fecha < p.fecha_inicio && frecuenciaDe(p) === 'diario') || fecha > hoyCol()} onClick={() => setRapidoId(p.id)} style={{ ...btn(C.verde), flex: 1, height: 48, opacity: fecha < p.fecha_inicio || fecha > hoyCol() ? .5 : 1 }}>{`Pagó ${pesos(e.proxima?.valor || p.cuota_diaria)}`}</button>
-                  )}
-                  <button type="button" onClick={() => setPagoAbierto({ prestamoId: p.id })} style={{ ...btn(C.moradoSuave, C.morado), height: 48, fontSize: '.95rem' }}>Otro valor</button>
+                    <button type="button" onClick={() => setPagoAbierto({ prestamoId: p.id })} style={{ ...btn(C.moradoSuave, C.morado), height: 48, fontSize: '.95rem' }}>+ Otro pago</button>
+                  </>) : noPagoDe(p.id, fecha) ? (<>
+                    <div style={{ flex: 1, height: 48, borderRadius: 14, background: C.rojoSuave, color: C.rojo, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✗ No pagó</div>
+                    <button type="button" onClick={() => setRapidoId(p.id)} style={{ ...btn(C.verde), height: 48, fontSize: '.95rem' }}>Sí pagó</button>
+                    <button type="button" aria-label="Quitar no pagó" onClick={() => quitarNoPago(noPagoDe(p.id, fecha))} style={{ ...btn('#fff', C.texto2), height: 48, width: 48, padding: 0, border: `1px solid ${C.borde}` }}>↺</button>
+                  </>) : (<>
+                    <button type="button" disabled={(fecha < p.fecha_inicio && frecuenciaDe(p) === 'diario') || fecha > hoyCol()} onClick={() => setRapidoId(p.id)}
+                      style={{ ...btn(C.verde), flex: 1.4, height: 52, fontSize: '1.08rem', opacity: (fecha < p.fecha_inicio && frecuenciaDe(p) === 'diario') || fecha > hoyCol() ? .5 : 1 }}>✓ Pagó {pesos(e.proxima?.valor || p.cuota_diaria)}</button>
+                    <button type="button" disabled={marcandoId === p.id || fecha > hoyCol()} onClick={() => marcarNoPago(p, c?.nombre?.split(' ')[0] || 'Cliente')}
+                      style={{ ...btn('#fff', C.rojo), flex: 1, height: 52, fontSize: '1.08rem', border: `2px solid ${C.rojo}`, opacity: marcandoId === p.id || fecha > hoyCol() ? .5 : 1 }}>{marcandoId === p.id ? '…' : '✗ No pagó'}</button>
+                  </>)}
                 </div>
               )}
             </div>
@@ -1054,7 +1086,7 @@ export default function PrestamosPage() {
         )
       })()}
       {detalle && !pagoAbierto && !renovarId && (
-        <Detalle prestamo={detalle} cliente={porCliente[detalle.cliente_id]} pagos={pagosDe[detalle.id] || []} fecha={fecha}
+        <Detalle prestamo={detalle} cliente={porCliente[detalle.cliente_id]} pagos={pagosDe[detalle.id] || []} noPagos={noPagos.filter(x => x.prestamo_id === detalle.id)} fecha={fecha}
           onCerrar={() => setDetalleId(null)} onCambio={cargar}
           onPago={pago => setPagoAbierto({ prestamoId: detalle.id, pago: pago?.id ? pago : null })}
           onRenovar={() => setRenovarId(detalle.id)}/>

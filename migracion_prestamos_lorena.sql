@@ -98,6 +98,7 @@ declare
 begin
   pid := case tg_table_name
            when 'prest_pagos' then (fila ->> 'prestamo_id')::uuid
+           when 'prest_no_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_prestamos' then (fila ->> 'id')::uuid
            else null
          end;
@@ -239,4 +240,26 @@ begin
 end $$;
 revoke all on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text, text, int) from public, anon;
 grant execute on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text, text, int) to authenticated;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- "NO PAGÓ": marca del día en que el cliente no pagó (queda en el historial y en el PDF)
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_no_pagos (
+  id          uuid primary key default gen_random_uuid(),
+  prestamo_id uuid not null references public.prest_prestamos(id) on delete restrict,
+  fecha       date not null,
+  nota        text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now(),
+  unique (prestamo_id, fecha)
+);
+alter table public.prest_no_pagos enable row level security;
+revoke all on public.prest_no_pagos from anon;
+grant select, insert, update, delete on public.prest_no_pagos to authenticated;
+drop policy if exists prest_no_pagos_admin on public.prest_no_pagos;
+create policy prest_no_pagos_admin on public.prest_no_pagos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+drop trigger if exists prest_hist_no_pagos on public.prest_no_pagos;
+create trigger prest_hist_no_pagos after insert or update or delete on public.prest_no_pagos
+  for each row execute function public.prest_registrar_cambio();
 
