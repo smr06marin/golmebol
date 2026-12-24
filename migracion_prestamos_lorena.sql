@@ -69,6 +69,10 @@ create table if not exists public.prest_pagos (
   creado_por  text default (auth.jwt() ->> 'email'),
   created_at  timestamptz not null default now()
 );
+-- Hora en que pagó y cómo pagó (se puede dividir: [{"medio":"efectivo","valor":20000},{"medio":"nequi","valor":10000}])
+-- Medios: efectivo, nequi, daviplata, llave (y "anterior" = lo que pagó antes de pasarlo a la app)
+alter table public.prest_pagos add column if not exists hora   time;
+alter table public.prest_pagos add column if not exists medios jsonb not null default '[]'::jsonb;
 create index if not exists prest_pagos_prestamo_idx on public.prest_pagos(prestamo_id);
 create index if not exists prest_pagos_fecha_idx on public.prest_pagos(fecha);
 
