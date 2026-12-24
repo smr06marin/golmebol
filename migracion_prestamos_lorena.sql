@@ -99,6 +99,7 @@ begin
   pid := case tg_table_name
            when 'prest_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_no_pagos' then (fila ->> 'prestamo_id')::uuid
+           when 'prest_cobros' then (fila ->> 'prestamo_id')::uuid
            when 'prest_prestamos' then (fila ->> 'id')::uuid
            else null
          end;
@@ -261,5 +262,28 @@ create policy prest_no_pagos_admin on public.prest_no_pagos for all to authentic
   using (public.prest_es_admin()) with check (public.prest_es_admin());
 drop trigger if exists prest_hist_no_pagos on public.prest_no_pagos;
 create trigger prest_hist_no_pagos after insert or update or delete on public.prest_no_pagos
+  for each row execute function public.prest_registrar_cambio();
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- COBROS POR WHATSAPP: queda anotado a quién se le escribió, cuándo y qué mensaje
+-- (la app no deja escribirle a la misma persona más de una vez al día — Ley 2300 de 2023)
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_cobros (
+  id          uuid primary key default gen_random_uuid(),
+  prestamo_id uuid not null references public.prest_prestamos(id) on delete restrict,
+  fecha       date not null default ((now() at time zone 'America/Bogota')::date),
+  mensaje     text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_cobros_prestamo_idx on public.prest_cobros(prestamo_id, fecha);
+alter table public.prest_cobros enable row level security;
+revoke all on public.prest_cobros from anon;
+grant select, insert on public.prest_cobros to authenticated;
+drop policy if exists prest_cobros_admin on public.prest_cobros;
+create policy prest_cobros_admin on public.prest_cobros for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+drop trigger if exists prest_hist_cobros on public.prest_cobros;
+create trigger prest_hist_cobros after insert on public.prest_cobros
   for each row execute function public.prest_registrar_cambio();
 

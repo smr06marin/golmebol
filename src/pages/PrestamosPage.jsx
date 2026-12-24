@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { descargarPdfDelDia } from '../lib/prestamosPdf'
+import { horarioCobro, telefonoWa, linkWhatsApp, mensajeCobro, cuotasVencidas } from '../lib/prestamosCobro'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
   siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
@@ -495,6 +496,7 @@ function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onD
 // ═══════════════════════ Detalle de un préstamo (pagos, días e historial) ═══════════════════════
 function textoCambio(h) {
   const a = h.antes, d = h.despues
+  if (h.tabla === 'prest_cobros') return `💬 Se le envió cobro por WhatsApp (${fechaCorta(d?.fecha || a?.fecha)})`
   if (h.tabla === 'prest_no_pagos') {
     if (h.accion === 'crear') return `✗ Marcado: NO pagó (${fechaCorta(d?.fecha)})${d?.nota ? ' · ' + d.nota : ''}`
     return `Quitó el "no pagó" del ${fechaCorta(a?.fecha)}`
@@ -520,7 +522,7 @@ function textoCambio(h) {
   return `Préstamo: ${cambios.join(' · ') || 'editado'}`
 }
 
-function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar }) {
+function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar, onCobrar }) {
   const e = estadoPrestamo(prestamo, pagos, fecha)
   const [historial, setHistorial] = useState(null)
   const [editando, setEditando] = useState(false)
@@ -585,12 +587,13 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
         <Barra pagado={e.pagado} total={e.total}/>
       </div>
 
-      {prestamo.estado !== 'anulado' && (
+      {prestamo.estado !== 'anulado' && (<>
         <div style={{ display: 'grid', gridTemplateColumns: e.saldo > 0 ? '1fr 1fr' : '1fr', gap: 8, marginTop: 12 }}>
           {e.saldo > 0 && <button type="button" onClick={onPago} style={btn(C.verde)}>+ Registrar pago</button>}
           <button type="button" onClick={onRenovar} style={btn(C.morado)}>🔄 Renovar</button>
         </div>
-      )}
+        {e.saldo > 0 && <button type="button" onClick={onCobrar} style={{ ...btn('#25d366'), width: '100%', marginTop: 8 }}>💬 Enviar cobro por WhatsApp</button>}
+      </>)}
 
       <h3 style={{ margin: '20px 0 4px', color: C.texto }}>Historial de pagos ({pagos.length})</h3>
       {Object.keys(porMedio).length > 0 && (
@@ -799,6 +802,98 @@ function Ejercicio({ onCerrar }) {
   )
 }
 
+// ═══════════════════════ Cobrar por WhatsApp ═══════════════════════
+// Abre el chat de cada cliente con el mensaje ya escrito (WhatsApp no permite enviarlo solo).
+// Respeta la ley de cobranza: horario permitido y máximo un mensaje por día a cada cliente.
+const CLAVE_DATOS_TRANSF = 'prest_datos_transferencia'
+function VentanaCobro({ items, fecha, cobros, onCerrar, onCambio }) {
+  const [datos, setDatos] = useState(() => { try { return localStorage.getItem(CLAVE_DATOS_TRANSF) || '' } catch { return '' } })
+  const [telefonos, setTelefonos] = useState({})
+  const [abierto, setAbierto] = useState(items.length === 1 ? items[0].p.id : null)
+  const [enviando, setEnviando] = useState(null)
+  const horario = horarioCobro()
+  const esHoy = fecha === hoyCol()
+  const guardarDatos = v => { setDatos(v); try { localStorage.setItem(CLAVE_DATOS_TRANSF, v) } catch { /* sin almacenamiento */ } }
+  const enviadoHoy = id => cobros.find(x => x.prestamo_id === id && x.fecha === hoyCol())
+
+  async function enviar({ p, c, e }) {
+    const tel = telefonos[c.id] ?? c.telefono ?? ''
+    if (!telefonoWa(tel)) { setAbierto(p.id); return }
+    setEnviando(p.id)
+    // Si escribió el celular aquí, se guarda en el cliente para la próxima
+    if ((c.telefono || '') !== tel) await supabase.from('prest_clientes').update({ telefono: tel }).eq('id', c.id)
+    const texto = mensajeCobro({ cliente: c, p, e, fecha, datosTransferencia: datos })
+    window.open(linkWhatsApp(tel, texto), '_blank', 'noopener')
+    await supabase.from('prest_cobros').insert({ prestamo_id: p.id, fecha: hoyCol(), mensaje: texto })
+    setEnviando(null)
+    onCambio()
+  }
+
+  return (
+    <Ventana titulo={items.length === 1 ? `💬 Cobrar a ${items[0].c?.nombre?.split(' ')[0] || ''}` : `💬 Cobrar por WhatsApp (${items.length})`} onCerrar={onCerrar}>
+      {!horario.ok && (
+        <div style={{ padding: '12px 14px', borderRadius: 14, background: C.rojoSuave, color: C.rojo, fontWeight: 700, marginBottom: 10 }}>
+          ⏰ {horario.motivo} (Ley 2300 de 2023). Puedes ver los mensajes, pero se envían en el horario permitido.
+        </div>
+      )}
+      {!esHoy && <div style={{ padding: '10px 12px', borderRadius: 12, background: C.ambarSuave, color: C.ambar, fontWeight: 700, marginBottom: 10 }}>Estás viendo otro día: el mensaje sale con las cuentas de {fechaCorta(fecha)}.</div>}
+      <label style={{ ...etiqueta, marginTop: 0 }}>Tus datos para que te transfieran (opcional)</label>
+      <input value={datos} onChange={e => guardarDatos(e.target.value)} style={input} placeholder="Ej: Nequi 300 123 4567 · Llave @lorena"/>
+      <div style={{ color: C.muted, fontSize: '.82rem', marginTop: 4 }}>Sale en todos los mensajes. Se guarda en este celular.</div>
+
+      <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+        {items.map(({ p, c, e }) => {
+          const ya = enviadoHoy(p.id)
+          const tel = telefonos[c.id] ?? c.telefono ?? ''
+          const sinTel = !telefonoWa(tel)
+          const vencidas = cuotasVencidas(e, fecha)
+          const f = FRECUENCIAS[e.frec]
+          return (
+            <div key={p.id} style={{ ...caja, padding: 14, borderLeft: `6px solid ${e.tipo === 'atrasado' ? C.rojo : C.ambar}` }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: '1.08rem' }}>{c?.nombre}</div>
+                  <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 2 }}>
+                    {vencidas.length ? <b style={{ color: C.rojo }}>Atrasado {vencidas.length} {vencidas.length === 1 ? f.cada : f.cadaPl} · {pesos(e.atraso)}</b> : <b style={{ color: C.ambar }}>Falta la cuota de hoy</b>}
+                    {' · '}debe {pesos(e.saldo)}
+                  </div>
+                </div>
+                <button type="button" onClick={() => setAbierto(abierto === p.id ? null : p.id)} style={{ ...btn(C.moradoSuave, C.morado), height: 36, fontSize: '.85rem', padding: '0 10px' }}>{abierto === p.id ? 'Ocultar' : 'Ver mensaje'}</button>
+              </div>
+              {(sinTel || abierto === p.id) && (
+                <>
+                  <label style={etiqueta}>Celular de WhatsApp</label>
+                  <input inputMode="tel" value={tel} onChange={ev => setTelefonos(t => ({ ...t, [c.id]: ev.target.value.replace(/[^\d ]/g, '') }))} style={input} placeholder="300 123 4567"/>
+                </>
+              )}
+              {abierto === p.id && (
+                <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '.88rem', background: '#e7f8ee', border: '1px solid #c7ebd6', borderRadius: 14, padding: 12, marginTop: 10, color: C.texto }}>
+                  {mensajeCobro({ cliente: c, p, e, fecha, datosTransferencia: datos })}
+                </pre>
+              )}
+              <div style={{ marginTop: 10 }}>
+                {ya ? (
+                  <div style={{ height: 48, borderRadius: 14, background: C.verdeSuave, color: C.verde, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    ✓ Ya se le escribió hoy · {new Date(ya.created_at).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' })}
+                  </div>
+                ) : (
+                  <button type="button" disabled={!horario.ok || enviando === p.id || sinTel} onClick={() => enviar({ p, c, e })}
+                    style={{ ...btn('#25d366'), width: '100%', height: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: !horario.ok || sinTel ? .45 : 1 }}>
+                    💬 {sinTel ? 'Escribe el celular' : enviando === p.id ? 'Abriendo…' : 'Enviar por WhatsApp'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div style={{ color: C.muted, fontSize: '.8rem', marginTop: 12, lineHeight: 1.4 }}>
+        Se abre WhatsApp con el mensaje listo: solo toca enviar y vuelve aquí para el siguiente. Por la ley de cobranza, a cada cliente se le escribe máximo una vez al día.
+      </div>
+    </Ventana>
+  )
+}
+
 // ═══════════════════════ Página ═══════════════════════
 export default function PrestamosPage() {
   const navigate = useNavigate()
@@ -817,6 +912,8 @@ export default function PrestamosPage() {
   const [rapidoId, setRapidoId] = useState(null)
   const [noPagos, setNoPagos] = useState([])
   const [marcandoId, setMarcandoId] = useState(null)
+  const [cobros, setCobros] = useState([])
+  const [cobrarIds, setCobrarIds] = useState(null) // lista de préstamos a cobrar por WhatsApp
   const [renovarId, setRenovarId] = useState(null)
   const [verEjercicio, setVerEjercicio] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
@@ -838,13 +935,14 @@ export default function PrestamosPage() {
   const tieneAcceso = acceso && acceso.email === emailSesion ? acceso.ok : null
 
   const cargar = useCallback(async () => {
-    const [c, p, g, n] = await Promise.all([
+    const [c, p, g, n, k] = await Promise.all([
       supabase.from('prest_clientes').select('*').order('nombre'),
       supabase.from('prest_prestamos').select('*').neq('estado', 'anulado').order('created_at'),
       supabase.from('prest_pagos').select('*').order('fecha'),
       supabase.from('prest_no_pagos').select('*'),
+      supabase.from('prest_cobros').select('id, prestamo_id, fecha, created_at').gte('fecha', sumarDias(hoyCol(), -60)),
     ])
-    setClientes(c.data || []); setPrestamos(p.data || []); setPagos(g.data || []); setNoPagos(n.error ? [] : (n.data || []))
+    setClientes(c.data || []); setPrestamos(p.data || []); setPagos(g.data || []); setNoPagos(n.error ? [] : (n.data || [])); setCobros(k.error ? [] : (k.data || []))
     setCargando(false)
   }, [])
   useEffect(() => {
@@ -888,6 +986,7 @@ export default function PrestamosPage() {
   }, [filas, noPagos, fecha])
 
   const ORDEN = { atrasado: 0, pendiente: 1, aldia: 2, espera: 3, pagado: 4 }
+  const porCobrar = filas.filter(f => f.e.saldo > 0 && (f.e.tipo === 'atrasado' || f.e.tipo === 'pendiente')).sort((a, b) => b.e.atraso - a.e.atraso)
   const noPagoDe = (prestamoId, dia) => noPagos.find(x => x.prestamo_id === prestamoId && x.fecha === dia)
   const visibles = filas
     .filter(f => filtro === 'todos' || (filtro === 'atrasados' && f.e.tipo === 'atrasado') || (filtro === 'pendientes' && f.e.faltaHoy > 0) || (filtro === 'aldia' && f.e.tipo === 'aldia') || (filtro === 'pagados' && f.e.tipo === 'pagado') || (filtro === 'pagaron' && f.e.pagadoDia > 0) || (filtro === 'nopagaron' && !f.e.pagadoDia && !!noPagoDe(f.p.id, fecha)))
@@ -976,6 +1075,12 @@ export default function PrestamosPage() {
           <Aviso activo={filtro === 'pendientes'} onClick={() => setFiltro(filtro === 'pendientes' ? 'todos' : 'pendientes')} color={C.ambar} fondo={C.ambarSuave} num={resumen.pendientes} txt={esHoy ? 'Faltan hoy' : 'Faltaron'} valor={pesos(resumen.faltaHoy)}/>
           <Aviso activo={filtro === 'pagaron'} onClick={() => setFiltro(filtro === 'pagaron' ? 'todos' : 'pagaron')} color={C.verde} fondo={C.verdeSuave} num={resumen.pagaronDia} txt="Pagaron" valor={pesos(resumen.cobradoDia)}/>
         </div>
+        {porCobrar.length > 0 && (
+          <button type="button" onClick={() => setCobrarIds(porCobrar.map(f => f.p.id))}
+            style={{ ...btn('#25d366'), width: '100%', marginTop: 8, height: 54, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxShadow: '0 8px 20px rgba(37,211,102,.3)' }}>
+            💬 Cobrar por WhatsApp a los que deben ({porCobrar.length})
+          </button>
+        )}
         <div style={{ ...caja, marginTop: 8, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ color: C.texto2 }}>Prestado activo <b style={{ color: C.texto }}>{pesos(resumen.prestadoActivo)}</b></span>
           <span style={{ color: C.texto2 }}>Por cobrar <b style={{ color: C.morado }}>{pesos(resumen.porCobrar)}</b></span>
@@ -1008,7 +1113,14 @@ export default function PrestamosPage() {
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 900, fontSize: '1.15rem', lineHeight: 1.15 }}>{c?.nombre || 'Cliente'}{p.renovacion_de && <span style={{ marginLeft: 8, verticalAlign: 'middle', padding: '2px 8px', borderRadius: 999, background: C.moradoSuave, color: C.morado, fontSize: '.72rem', fontWeight: 900 }}>🔄 RENOVÓ</span>}</div>
-                    <div style={{ marginTop: 6 }}><Chip tipo={e.tipo} e={e}/></div>
+                    <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <Chip tipo={e.tipo} e={e}/>
+                      {(e.tipo === 'atrasado' || e.tipo === 'pendiente') && (
+                        cobros.some(x => x.prestamo_id === p.id && x.fecha === hoyCol())
+                          ? <span style={{ padding: '6px 10px', borderRadius: 999, background: C.verdeSuave, color: C.verde, fontWeight: 800, fontSize: '.82rem' }}>💬 Cobrado hoy</span>
+                          : <span role="button" tabIndex={0} onClick={ev => { ev.stopPropagation(); setCobrarIds([p.id]) }} style={{ padding: '6px 10px', borderRadius: 999, background: '#25d366', color: '#fff', fontWeight: 800, fontSize: '.82rem', cursor: 'pointer' }}>💬 Cobrar</span>
+                      )}
+                    </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '.75rem', color: C.muted, fontWeight: 800 }}>LE FALTA</div>
@@ -1070,6 +1182,10 @@ export default function PrestamosPage() {
       )}
 
       {verEjercicio && <Ejercicio onCerrar={() => setVerEjercicio(false)}/>}
+      {cobrarIds && (
+        <VentanaCobro fecha={fecha} cobros={cobros} onCerrar={() => setCobrarIds(null)} onCambio={cargar}
+          items={cobrarIds.map(id => filas.find(f => f.p.id === id) || (() => { const pr = prestamos.find(x => x.id === id); return pr && { p: pr, c: porCliente[pr.cliente_id], e: estadoPrestamo(pr, pagosDe[pr.id] || [], fecha) } })()).filter(Boolean)}/>
+      )}
       {verNuevo && <NuevoPrestamo clientes={clientes} deudaDe={deudaDe} onCerrar={() => setVerNuevo(false)} onGuardado={() => { setVerNuevo(false); cargar() }}
         onRenovar={id => { setVerNuevo(false); setRenovarId(id) }}/>}
       {renovarId && prestamos.find(p => p.id === renovarId) && (() => {
@@ -1089,7 +1205,8 @@ export default function PrestamosPage() {
         <Detalle prestamo={detalle} cliente={porCliente[detalle.cliente_id]} pagos={pagosDe[detalle.id] || []} noPagos={noPagos.filter(x => x.prestamo_id === detalle.id)} fecha={fecha}
           onCerrar={() => setDetalleId(null)} onCambio={cargar}
           onPago={pago => setPagoAbierto({ prestamoId: detalle.id, pago: pago?.id ? pago : null })}
-          onRenovar={() => setRenovarId(detalle.id)}/>
+          onRenovar={() => setRenovarId(detalle.id)}
+          onCobrar={() => { setDetalleId(null); setCobrarIds([detalle.id]) }}/>
       )}
       {prestamoPago && (
         <VentanaPago prestamo={prestamoPago} cliente={porCliente[prestamoPago.cliente_id]} fecha={fecha} pago={pagoAbierto.pago}
