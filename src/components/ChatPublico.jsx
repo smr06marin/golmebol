@@ -634,6 +634,6 @@ function ChatInterno() {
 
 export default function ChatPublico() {
   const { pathname } = useLocation()
-  if (!hostPropio() || !RUTAS.test(pathname)) return null
+  if (!hostPropio() || !RUTAS.test(pathname) || pathname.startsWith('/jugador/prestamos')) return null
   return <ChatInterno />
 }

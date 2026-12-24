@@ -461,6 +461,7 @@ export default function PlayerLoginPage() {
             return
           }
           if (!player.user_id) await vincularCuenta(player.id, signInData.user.id)
+          await supabase.from('players').update({ primer_ingreso: false }).eq('user_id', signInData.user.id)
           guardarCedula(cedula)
           registrarSesionDispositivo(player.id).catch(() => {})
           navigate(rutaDeCuenta(player))
@@ -470,6 +471,8 @@ export default function PlayerLoginPage() {
         return
       }
       await vincularCuenta(player.id, authData.user.id)
+      // Ya escogió su propia contraseña: que no se la vuelva a pedir la próxima vez que entre
+      await supabase.from('players').update({ primer_ingreso: false }).eq('user_id', authData.user.id)
       guardarCedula(cedula)
       registrarSesionDispositivo(player.id).catch(() => {})
       navigate(rutaDeCuenta(player))

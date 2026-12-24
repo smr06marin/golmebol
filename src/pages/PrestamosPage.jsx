@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { descargarPdfDelDia } from '../lib/prestamosPdf'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
   siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
@@ -924,7 +925,7 @@ export default function PrestamosPage() {
             <div style={{ color: C.muted, fontSize: '.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sesion.user?.email}</div>
           </div>
           <button type="button" onClick={() => setVerEjercicio(true)} style={{ ...btn(C.ambarSuave, C.ambar), height: 42, fontSize: '.95rem', padding: '0 12px' }}>🧮 Ejercicio</button>
-          <button type="button" onClick={() => navigate('/jugador')} style={{ ...btn('#fff', C.texto2), height: 42, border: `1px solid ${C.borde}`, fontSize: '.9rem', padding: '0 12px' }}>← Inicio</button>
+          <button type="button" onClick={async () => { await supabase.auth.signOut(); navigate('/jugador/login', { replace: true }) }} style={{ ...btn('#fff', C.texto2), height: 42, border: `1px solid ${C.borde}`, fontSize: '.9rem', padding: '0 12px' }}>Salir</button>
         </div>
 
         {/* Día de la planilla */}
@@ -954,6 +955,11 @@ export default function PrestamosPage() {
           <span style={{ color: C.texto2 }}>Prestado activo <b style={{ color: C.texto }}>{pesos(resumen.prestadoActivo)}</b></span>
           <span style={{ color: C.texto2 }}>Por cobrar <b style={{ color: C.morado }}>{pesos(resumen.porCobrar)}</b></span>
         </div>
+        <button type="button" disabled={cargando}
+          onClick={() => descargarPdfDelDia({ fecha, filas, pagosDia: pagos.filter(x => x.fecha === fecha), prestamos, porCliente, resumen, usuario: sesion.user?.email?.replace('@golmebol.com', '') })}
+          style={{ ...btn('#fff', C.morado), width: '100%', marginTop: 8, border: `1.5px solid ${C.morado}`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: cargando ? .5 : 1 }}>
+          📄 Descargar PDF del día (respaldo)
+        </button>
 
         {/* Buscar y filtros */}
         <input value={buscar} onChange={e => setBuscar(e.target.value)} placeholder="Buscar cliente…" style={{ ...input, marginTop: 12 }}/>
