@@ -134,7 +134,11 @@ export function cronograma(p, tope = 600) {
 // ── Estado de un préstamo visto en una fecha ──
 // pagos: los pagos de ese préstamo. Solo cuentan los pagos hasta la fecha que se está mirando.
 export function estadoPrestamo(p, pagos, fecha) {
-  const total = Number(p.total) || 0
+  // Intereses por retraso ya aplicados (p.recargos): se suman a la deuda desde el día en que se aplicaron
+  const recargos = (p.recargos || []).filter(x => x.fecha <= fecha)
+  const totalRecargos = recargos.reduce((s, x) => s + Number(x.valor), 0)
+  const totalBase = Number(p.total) || 0
+  const total = totalBase + totalRecargos
   const cuota = Number(p.cuota_diaria) || 1
   const frec = frecuenciaDe(p)
   const hasta = pagos.filter(x => x.fecha <= fecha)
@@ -144,7 +148,10 @@ export function estadoPrestamo(p, pagos, fecha) {
   const pagadoDia = hasta.filter(x => x.fecha === fecha).reduce((s, x) => s + sinRenovacion(x), 0)
   const saldo = Math.max(0, total - pagado)
 
-  const plan = cronograma(p)
+  const planBase = cronograma(p)
+  const vence = planBase.length ? planBase[planBase.length - 1].fecha : null
+  const plan = [...planBase, ...recargos.map((x, i) => ({ fecha: x.fecha, valor: Number(x.valor), n: planBase.length + i + 1, recargo: true }))]
+    .sort((a, b) => a.fecha.localeCompare(b.fecha))
   const esperadoHasta = d => plan.reduce((s, x) => s + (x.fecha <= d ? x.valor : 0), 0)
   const ayer = sumarDias(fecha, -1)
   const esperadoAyer = esperadoHasta(ayer)
@@ -153,7 +160,7 @@ export function estadoPrestamo(p, pagos, fecha) {
   const atraso = Math.max(0, esperadoAyer - pagado)
   // cuántas cuotas (días / semanas / quincenas) están sin cubrir
   let acum = 0, cuotasAtraso = 0
-  for (const x of plan) { if (x.fecha > ayer) break; acum += x.valor; if (acum > pagado) cuotasAtraso++ }
+  for (const x of plan) { if (x.fecha > ayer) break; acum += x.valor; if (acum > pagado && !x.recargo) cuotasAtraso++ }
   const faltaHoy = saldo > 0 && cobraHoy ? Math.max(0, esperadoHoy - pagado) - atraso : 0
   const adelanto = Math.max(0, pagado - esperadoHoy)
 
@@ -180,6 +187,23 @@ export function estadoPrestamo(p, pagos, fecha) {
 
   return {
     total, cuota, frec, pagado, pagadoDia, saldo, atraso, diasAtraso: cuotasAtraso, cuotasAtraso, faltaHoy, adelanto,
-    diasQueFaltan: Math.ceil(saldo / cuota), fin, tipo, cobraHoy, proxima, plan, interes: total - Number(p.monto),
+    diasQueFaltan: Math.ceil(saldo / cuota), fin, tipo, cobraHoy, proxima, plan, interes: totalBase - Number(p.monto),
+    totalBase, totalRecargos, vence, vencido: !!vence && fecha > vence && saldo > 0,
   }
 }
+
+// ── Interés por retraso (mora) ──
+// Cuando ya pasó la fecha en que debía terminar de pagar y todavía debe, cada día de cobro de retraso
+// (sin domingos ni festivos) suma un % sobre lo que debe. La app lo calcula y la persona lo aprueba.
+export const MORA_PCT_DIARIO = 4
+export function moraPendiente(p, pagos, hoy, pct = MORA_PCT_DIARIO) {
+  const e = estadoPrestamo(p, pagos, hoy)
+  if (!e.vence || hoy <= e.vence || e.saldo <= 0 || p.estado === 'anulado') return null
+  const ultimo = (p.recargos || []).reduce((m, x) => (x.hasta && x.hasta > m ? x.hasta : m), '')
+  const desde = ultimo && ultimo >= e.vence ? sumarDias(ultimo, 1) : sumarDias(e.vence, 1)
+  const dias = contarDiasCobro(desde, hoy)
+  if (dias <= 0) return null
+  const valor = Math.round((e.saldo * (pct / 100) * dias) / 100) * 100
+  return { desde, hasta: hoy, dias, base: e.saldo, pct, valor, vence: e.vence, diasVencido: contarDiasCobro(sumarDias(e.vence, 1), hoy) }
+}
+

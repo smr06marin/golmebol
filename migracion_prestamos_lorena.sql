@@ -100,6 +100,7 @@ begin
            when 'prest_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_no_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_cobros' then (fila ->> 'prestamo_id')::uuid
+           when 'prest_recargos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_prestamos' then (fila ->> 'id')::uuid
            else null
          end;
@@ -222,7 +223,7 @@ begin
   select * into ant from prest_prestamos where id = p_anterior for update;
   if not found or ant.estado = 'anulado' then raise exception 'prestamo no encontrado'; end if;
   select coalesce(sum(valor), 0) into pagado from prest_pagos where prestamo_id = p_anterior;
-  saldo := greatest(0, ant.total - pagado);
+  saldo := greatest(0, ant.total + coalesce((select sum(valor) from prest_recargos where prestamo_id = p_anterior), 0) - pagado);
   if saldo > p_monto then raise exception 'El nuevo prestamo debe ser mayor a lo que todavia debe (%)', saldo; end if;
 
   insert into prest_prestamos (cliente_id, monto, interes_pct, cuota_diaria, frecuencia, num_cuotas, fecha_prestamo, fecha_inicio, nota, renovacion_de, entregado)
@@ -286,4 +287,57 @@ create policy prest_cobros_admin on public.prest_cobros for all to authenticated
 drop trigger if exists prest_hist_cobros on public.prest_cobros;
 create trigger prest_hist_cobros after insert on public.prest_cobros
   for each row execute function public.prest_registrar_cambio();
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- INTERÉS POR RETRASO (MORA)
+-- Si ya pasó la fecha en que debía terminar de pagar y todavía debe, la app calcula
+-- 4 % diario (días de cobro: sin domingos ni festivos) sobre lo que debe.
+-- Solo se suma cuando la persona lo aprueba ("Aplicar"); queda aquí y en el historial.
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_recargos (
+  id          uuid primary key default gen_random_uuid(),
+  prestamo_id uuid not null references public.prest_prestamos(id) on delete restrict,
+  fecha       date not null default ((now() at time zone 'America/Bogota')::date), -- día en que se aplicó
+  desde       date,            -- primer día de retraso que cubre
+  hasta       date,            -- último día de retraso que cubre
+  dias        int,
+  pct         numeric(6,2),
+  base        numeric(14,0),   -- lo que debía cuando se calculó
+  valor       numeric(14,0) not null check (valor > 0),
+  nota        text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_recargos_prestamo_idx on public.prest_recargos(prestamo_id);
+alter table public.prest_recargos enable row level security;
+revoke all on public.prest_recargos from anon;
+grant select, insert, update, delete on public.prest_recargos to authenticated;
+drop policy if exists prest_recargos_admin on public.prest_recargos;
+create policy prest_recargos_admin on public.prest_recargos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+drop trigger if exists prest_hist_recargos on public.prest_recargos;
+create trigger prest_hist_recargos after insert or update or delete on public.prest_recargos
+  for each row execute function public.prest_registrar_cambio();
+
+-- El estado (activo / pagado) cuenta también los intereses por retraso
+create or replace function public.prest_actualizar_estado()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  pid    uuid := coalesce(new.prestamo_id, old.prestamo_id);
+  pagado numeric;
+  tot    numeric;
+begin
+  select coalesce(sum(valor), 0) into pagado from prest_pagos where prestamo_id = pid;
+  select p.total + coalesce((select sum(r.valor) from prest_recargos r where r.prestamo_id = pid), 0)
+    into tot from prest_prestamos p where p.id = pid;
+  update prest_prestamos
+     set estado = case when pagado >= tot then 'pagado' else 'activo' end
+   where id = pid
+     and estado <> 'anulado'
+     and estado <> case when pagado >= tot then 'pagado' else 'activo' end;
+  return null;
+end $$;
+drop trigger if exists prest_estado_recargos on public.prest_recargos;
+create trigger prest_estado_recargos after insert or update or delete on public.prest_recargos
+  for each row execute function public.prest_actualizar_estado();
 

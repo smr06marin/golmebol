@@ -1,7 +1,7 @@
 // Mensajes de cobro por WhatsApp para el cuaderno de préstamos.
 // WhatsApp no deja enviar mensajes solos desde una página: se abre el chat del cliente con el mensaje
 // ya escrito y la persona solo toca "Enviar".
-import { pesos, fechaCorta, fechaLarga, sumarDias, esFestivo, FRECUENCIAS } from './prestamosCalc'
+import { pesos, fechaCorta, fechaLarga, sumarDias, esFestivo, FRECUENCIAS, MORA_PCT_DIARIO } from './prestamosCalc'
 
 // Ley 2300 de 2023 ("Dejen de fregar"): cobros solo lunes a viernes 7 a. m. – 7 p. m.
 // y sábados 8 a. m. – 3 p. m. Nada domingos ni festivos. Máximo un contacto al día.
@@ -33,7 +33,7 @@ export function cuotasVencidas(e, fecha) {
   for (const x of e.plan || []) {
     if (x.fecha > ayer) break
     acum += x.valor
-    if (acum > e.pagado) out.push({ fecha: x.fecha, falta: Math.min(x.valor, acum - e.pagado) })
+    if (acum > e.pagado && !x.recargo) out.push({ fecha: x.fecha, falta: Math.min(x.valor, acum - e.pagado) })
   }
   return out
 }
@@ -51,10 +51,15 @@ export function mensajeCobro({ cliente, p, e, fecha, datosTransferencia = '' }) 
   lineas.push('')
   lineas.push('📋 *Tu cuenta*')
   lineas.push(`• Préstamo: ${pesos(p.monto)} (${fechaCorta(p.fecha_prestamo)})`)
-  lineas.push(`• Total a pagar: ${pesos(e.total)}`)
+  lineas.push(`• Total a pagar: ${pesos(e.totalBase ?? e.total)}`)
+  if (e.totalRecargos > 0) lineas.push(`• Interés por retraso: ${pesos(e.totalRecargos)}`)
   lineas.push(`• Has pagado: ${pesos(e.pagado)}`)
   lineas.push(`• Te falta: *${pesos(e.saldo)}*`)
   lineas.push(`• Cuota ${e.frec === 'diario' ? 'diaria' : f.t.toLowerCase()}: ${pesos(e.cuota)}`)
+  if (e.vencido) {
+    lineas.push('')
+    lineas.push(`⏰ *Tu préstamo venció el ${fechaCorta(e.vence)}.* Desde el día siguiente corre el ${MORA_PCT_DIARIO}% diario sobre lo que debes.`)
+  }
   if (vencidas.length) {
     lineas.push('')
     lineas.push(`⚠️ *Atrasado: ${vencidas.length} ${vencidas.length === 1 ? f.cada : f.cadaPl}* (${pesos(e.atraso)})`)
@@ -68,7 +73,10 @@ export function mensajeCobro({ cliente, p, e, fecha, datosTransferencia = '' }) 
   lineas.push('2️⃣ Transferencia: Nequi, Daviplata o Llave')
   if (datosTransferencia.trim()) lineas.push(`   ${datosTransferencia.trim()}`)
   lineas.push('')
-  lineas.push('Recuerda: si la cuota no se paga en la fecha acordada, se cobra interés adicional.')
+  // Recordatorio fijo en todos los mensajes: interés por retraso después de la fecha final
+  if (e.vencido) lineas.push(`⚠️ Recuerda: cada día que pase sin pagar suma ${MORA_PCT_DIARIO}% diario sobre lo que debes. Ponte al día para que no siga subiendo.`)
+  else if (e.vence) lineas.push(`⚠️ Recuerda: tu préstamo termina el *${fechaCorta(e.vence)}*. Si después de esa fecha todavía debes, se cobra *${MORA_PCT_DIARIO}% diario* de interés sobre lo que quede debiendo.`)
+  else lineas.push(`⚠️ Recuerda: si no terminas de pagar en la fecha acordada, se cobra ${MORA_PCT_DIARIO}% diario de interés sobre lo que debas.`)
   lineas.push('¡Gracias! 🙏')
   return lineas.join('\n')
 }
