@@ -1,7 +1,7 @@
 // Mensajes de cobro por WhatsApp para el cuaderno de préstamos.
 // WhatsApp no deja enviar mensajes solos desde una página: se abre el chat del cliente con el mensaje
 // ya escrito y la persona solo toca "Enviar".
-import { pesos, fechaCorta, fechaLarga, sumarDias, esFestivo, FRECUENCIAS, MORA_PCT_DIARIO } from './prestamosCalc'
+import { pesos, fechaCorta, fechaLarga, sumarDias, esFestivo, FRECUENCIAS, MORA_PCT_DIARIO, DIAS_PLURAL, usaDiaFijo } from './prestamosCalc'
 
 // Ley 2300 de 2023 ("Dejen de fregar"): cobros solo lunes a viernes 7 a. m. – 7 p. m.
 // y sábados 8 a. m. – 3 p. m. Nada domingos ni festivos. Máximo un contacto al día.
@@ -55,7 +55,7 @@ export function mensajeCobro({ cliente, p, e, fecha, datosTransferencia = '' }) 
   if (e.totalRecargos > 0) lineas.push(`• Interés por retraso: ${pesos(e.totalRecargos)}`)
   lineas.push(`• Has pagado: ${pesos(e.pagado)}`)
   lineas.push(`• Te falta: *${pesos(e.saldo)}*`)
-  lineas.push(`• Cuota ${e.frec === 'diario' ? 'diaria' : f.t.toLowerCase()}: ${pesos(e.cuota)}`)
+  lineas.push(`• Cuota ${e.frec === 'diario' ? 'diaria' : f.t.toLowerCase()}: ${pesos(e.cuota)}${usaDiaFijo(e.frec) && p.dia_cobro != null ? ` (${DIAS_PLURAL[p.dia_cobro]})` : ''}`)
   if (e.vencido) {
     lineas.push('')
     lineas.push(`⏰ *Tu préstamo venció el ${fechaCorta(e.vence)}.* Desde el día siguiente corre el ${MORA_PCT_DIARIO}% diario sobre lo que debes.`)

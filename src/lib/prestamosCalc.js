@@ -89,7 +89,22 @@ export function sumarMeses(s, n) {
   return iso(d)
 }
 const NUM_DEFECTO = { semanal: 5, quincenal: 2, mensual: 1 }
+// Día fijo de cobro para semanal / quincenal (0 = domingo … 6 = sábado)
+export const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+export const DIAS_PLURAL = ['los domingos', 'los lunes', 'los martes', 'los miércoles', 'los jueves', 'los viernes', 'los sábados']
+export const usaDiaFijo = frec => frec === 'semanal' || frec === 'quincenal'
+// Primera fecha desde `desde` (incluida) que cae en ese día de la semana
+export function proximoDiaSemana(desde, dia) {
+  let d = desde
+  for (let i = 0; i < 7 && aFecha(d).getUTCDay() !== Number(dia); i++) d = sumarDias(d, 1)
+  return d
+}
 export const frecuenciaDe = p => (FRECUENCIAS[p?.frecuencia] ? p.frecuencia : 'diario')
+// "Semanal · los sábados"
+export const textoFrecuencia = p => {
+  const f = frecuenciaDe(p)
+  return FRECUENCIAS[f].t + (usaDiaFijo(f) && p?.dia_cobro != null && p.dia_cobro !== '' ? ` · ${DIAS_PLURAL[Number(p.dia_cobro)]}` : '')
+}
 
 // Recordatorio de los precios de siempre (se puede negociar, es solo una guía).
 // Con el 32 %: 100.000 → total 132.000 → 4.000 diarios (33 días),
@@ -132,13 +147,16 @@ export function cronograma(p, tope = 600) {
     }
     return out
   }
-  const paso = FRECUENCIAS[frec].dias
+  const diaFijo = usaDiaFijo(frec) && p.dia_cobro != null && p.dia_cobro !== '' ? Number(p.dia_cobro) : null
+  // Con día fijo: semanal cada 7 días y quincenal cada 14, siempre ese mismo día de la semana
+  const paso = diaFijo != null ? (frec === 'semanal' ? 7 : 14) : FRECUENCIAS[frec].dias
+  const base = diaFijo != null ? proximoDiaSemana(p.fecha_inicio, diaFijo) : p.fecha_inicio
   const n = Math.max(1, Number(p.num_cuotas) || NUM_DEFECTO[frec] || 1)
   let acum = 0
   for (let k = 0; k < n && acum < total; k++) {
     const v = k === n - 1 ? total - acum : Math.min(cuota, total - acum)
     acum += v
-    const f = frec === 'mensual' ? sumarMeses(p.fecha_inicio, k) : sumarDias(p.fecha_inicio, k * paso)
+    const f = frec === 'mensual' ? sumarMeses(p.fecha_inicio, k) : sumarDias(base, k * paso)
     out.push({ fecha: ajustar(f), valor: v, n: k + 1 })
   }
   return out

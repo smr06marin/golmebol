@@ -1,6 +1,6 @@
 // PDF de respaldo del cuaderno de préstamos: todo lo del día en un solo documento.
 import { nuevoPdf } from './pdfSimple'
-import { pesos, fechaLarga, FRECUENCIAS } from './prestamosCalc'
+import { pesos, fechaLarga, FRECUENCIAS, textoFrecuencia } from './prestamosCalc'
 
 const MEDIO_TXT = { efectivo: 'Efectivo', nequi: 'Nequi', daviplata: 'Daviplata', llave: 'Llave', anterior: 'Pagado antes', renovacion: 'Renovación' }
 const ESTADO_TXT = { atrasado: 'Atrasado', pendiente: 'Falta hoy', aldia: 'Al día', pagado: 'Terminó', espera: 'Aún no empieza', anulado: 'Anulado' }
@@ -49,7 +49,7 @@ export function descargarPdfDelDia({ fecha, filas, pagosDia, noPagosDia = [], pr
     filasOrd.map(({ p, c, e }) => ({
       celdas: [
         `${c?.nombre || 'Cliente'}${p.renovacion_de ? ' (renovó)' : ''}`,
-        FRECUENCIAS[e.frec]?.t || 'Diario',
+        textoFrecuencia(p),
         pesos(p.monto), pesos(e.total), pesos(e.cuota),
         e.pagadoDia ? pesos(e.pagadoDia) : noPago(p.id) ? 'NO PAGÓ' : '—',
         pesos(e.saldo),

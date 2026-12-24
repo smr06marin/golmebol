@@ -5,7 +5,7 @@ import { descargarPdfDelDia } from '../lib/prestamosPdf'
 import { horarioCobro, telefonoWa, linkWhatsApp, mensajeCobro, cuotasVencidas } from '../lib/prestamosCobro'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
-  siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, moraPendiente, sumarMeses, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
+  siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, moraPendiente, sumarMeses, proximoDiaSemana, usaDiaFijo, textoFrecuencia, DIAS_SEMANA, DIAS_PLURAL, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
 } from '../lib/prestamosCalc'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -66,6 +66,7 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
   const [cuota, setCuota] = useState('')
   const [frec, setFrec] = useState('diario')
   const [num, setNum] = useState('')
+  const [diaCobro, setDiaCobro] = useState(null)
   const [fechaP, setFechaP] = useState(hoy)
   const [inicio, setInicio] = useState(primerCobro(hoy, 'diario'))
   const [nota, setNota] = useState('')
@@ -77,7 +78,7 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
   const existente = clientes.find(c => c.nombre.trim().toLowerCase() === nombre.trim().toLowerCase())
   const m = soloNumero(monto), q = soloNumero(cuota), pc = Number(pct) || 0
   const total = Math.round(m * (1 + pc / 100))
-  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio, dia_cobro: usaDiaFijo(frec) ? diaCobro : null })
   const fin = plan.length ? plan[plan.length - 1].fecha : null
 
   async function guardar(e) {
@@ -96,7 +97,7 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
       clienteId = data.id
     }
     const { data: nuevo, error: err2 } = await supabase.from('prest_prestamos').insert({
-      cliente_id: clienteId, monto: m, interes_pct: pc, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num),
+      cliente_id: clienteId, monto: m, interes_pct: pc, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), dia_cobro: usaDiaFijo(frec) ? diaCobro : null,
       fecha_prestamo: fechaP, fecha_inicio: inicio, nota: nota.trim() || null,
     }).select('id').single()
     if (err2) { setGuardando(false); return setError('No se pudo guardar el préstamo. Intenta otra vez.') }
@@ -145,7 +146,7 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
           </div>
         </div>
 
-        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={fechaP}/>
+        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={fechaP} diaCobro={diaCobro} setDiaCobro={setDiaCobro}/>
 
         {m > 0 && (
           <div style={{ ...caja, marginTop: 14, padding: 14, display: 'grid', gap: 6 }}>
@@ -208,13 +209,29 @@ function SelectorFrecuencia({ frec, onCambio }) {
   )
 }
 
+// Día fijo de la semana para cobrar (semanal / quincenal)
+function SelectorDiaFijo({ dia, onCambio }) {
+  const opciones = [[null, 'Sin día fijo'], [1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb']]
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      {opciones.map(([v, t]) => {
+        const act = (dia == null || dia === '') ? v == null : Number(dia) === v
+        return (
+          <button key={t} type="button" onClick={() => onCambio(v)}
+            style={{ height: 40, padding: '0 12px', borderRadius: 999, border: `1.5px solid ${act ? C.morado : C.borde}`, background: act ? C.morado : '#fff', color: act ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{t}</button>
+        )
+      })}
+    </div>
+  )
+}
+
 // Bloque reutilizable: forma de pago, recordatorio, cuota, # de cuotas y el plan que queda
-function PlanPago({ monto, pct, frec, setFrec, cuota, setCuota, num, setNum, inicio, setInicio, fechaBase, paso = 3 }) {
+function PlanPago({ monto, pct, frec, setFrec, cuota, setCuota, num, setNum, inicio, setInicio, fechaBase, paso = 3, diaCobro = null, setDiaCobro = () => {} }) {
   const m = soloNumero(monto)
   const sug = sugerencia(m, pct)
   const f = FRECUENCIAS[frec]
   const s = sug[frec]
-  const plan = cronograma({ total: sug.total, cuota_diaria: soloNumero(cuota), frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const plan = cronograma({ total: sug.total, cuota_diaria: soloNumero(cuota), frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio, dia_cobro: usaDiaFijo(frec) ? diaCobro : null })
   const cambiar = k => {
     setFrec(k)
     setNum(k === 'diario' ? '' : String(sugerencia(m, pct)[k].num))
@@ -258,6 +275,11 @@ function PlanPago({ monto, pct, frec, setFrec, cuota, setCuota, num, setNum, ini
           </div>
         )}
       </div>
+      {usaDiaFijo(frec) && (<>
+        <label style={etiqueta}>¿Se le cobra un día fijo?</label>
+        <SelectorDiaFijo dia={diaCobro} onCambio={v => { setDiaCobro(v); if (v != null) setInicio(proximoDiaSemana(sumarDias(fechaBase, frec === 'semanal' ? 5 : 12), v)) }}/>
+        {diaCobro != null && <div style={{ marginTop: 6, color: C.texto2, fontWeight: 700 }}>Se cobra {frec === 'semanal' ? `todos ${DIAS_PLURAL[diaCobro]}` : `${DIAS_PLURAL[diaCobro]}, uno sí y uno no (cada 2 semanas)`}</div>}
+      </>)}
       {plan.length > 0 && (
         <div style={{ marginTop: 8, fontWeight: 700, color: C.morado }}>
           Queda: {textoPlan(plan, frec)} · termina {fechaCorta(plan[plan.length - 1].fecha)}
@@ -280,6 +302,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
   const [cuota, setCuota] = useState('')
   const [frec, setFrec] = useState(frecuenciaDe(prestamo))
   const [num, setNum] = useState(frecuenciaDe(prestamo) === 'diario' ? '' : String(prestamo.num_cuotas || sugerencia(0)[frecuenciaDe(prestamo)].num))
+  const [diaCobro, setDiaCobro] = useState(prestamo.dia_cobro ?? null)
   const [inicio, setInicio] = useState(primerCobro(hoy, frecuenciaDe(prestamo)))
   const [nota, setNota] = useState('')
   const [error, setError] = useState('')
@@ -287,7 +310,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
   const m = soloNumero(monto), q = soloNumero(cuota), pc = Number(pct) || 0
   const total = Math.round(m * (1 + pc / 100))
   const entrega = m - saldo
-  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio, dia_cobro: usaDiaFijo(frec) ? diaCobro : null })
   const fin = plan.length ? plan[plan.length - 1].fecha : null
 
   async function guardar(e) {
@@ -299,7 +322,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
     if (frec !== 'diario' && plan.reduce((a, x) => a + x.valor, 0) < total) return setError(`Con esas cuotas no alcanza a pagar los ${pesos(total)}.`)
     if (!window.confirm(`Renovar a ${cliente?.nombre}:\n\nNuevo préstamo ${pesos(m)}\nSe descuenta lo que debe ${pesos(saldo)}\nLe entregas ${pesos(entrega)}\n\n¿Confirmar?`)) return
     setGuardando(true)
-    const { data, error: err } = await supabase.rpc('prest_renovar', { p_anterior: prestamo.id, p_monto: m, p_interes: pc, p_cuota: q, p_inicio: inicio, p_nota: nota.trim() || null, p_frecuencia: frec, p_num_cuotas: frec === 'diario' ? null : soloNumero(num) })
+    const { data, error: err } = await supabase.rpc('prest_renovar', { p_anterior: prestamo.id, p_monto: m, p_interes: pc, p_cuota: q, p_inicio: inicio, p_nota: nota.trim() || null, p_frecuencia: frec, p_num_cuotas: frec === 'diario' ? null : soloNumero(num), p_dia_cobro: usaDiaFijo(frec) ? diaCobro : null })
     setGuardando(false)
     if (err) return setError(err.message?.includes('mayor') ? `El nuevo préstamo tiene que ser mayor a lo que debe.` : 'No se pudo renovar. Intenta otra vez.')
     onGuardado(data, entrega)
@@ -316,7 +339,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
         <input inputMode="numeric" autoFocus value={conPuntos(monto)} onChange={e => setMonto(e.target.value)} style={{ ...input, fontSize: '1.3rem', fontWeight: 800 }} placeholder="200.000"/>
         <label style={etiqueta}>Interés %</label>
         <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={input}/>
-        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={hoy} paso={2}/>
+        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={hoy} paso={2} diaCobro={diaCobro} setDiaCobro={setDiaCobro}/>
 
         {m > 0 && (
           <div style={{ ...caja, marginTop: 14, padding: 14, display: 'grid', gap: 6 }}>
@@ -520,6 +543,7 @@ function textoCambio(h) {
   }
   if (h.accion === 'crear') return `Préstamo de ${pesos(d?.monto)} · ${FRECUENCIAS[frecuenciaDe(d)].t.toLowerCase()} ${pesos(d?.cuota_diaria)}${d?.renovacion_de ? ' (renovación)' : ''}`
   const cambios = []
+  if (a?.dia_cobro !== d?.dia_cobro) cambios.push(`día fijo: ${d?.dia_cobro != null ? DIAS_SEMANA[d.dia_cobro] : 'ninguno'}`)
   if (a?.num_cuotas !== d?.num_cuotas) cambios.push(`cuotas ${a?.num_cuotas ?? '—'} → ${d?.num_cuotas ?? '—'}`)
   if (a?.cuota_diaria !== d?.cuota_diaria) cambios.push(`cuota ${pesos(a?.cuota_diaria)} → ${pesos(d?.cuota_diaria)}`)
   if (a?.monto !== d?.monto) cambios.push(`préstamo ${pesos(a?.monto)} → ${pesos(d?.monto)}`)
@@ -535,6 +559,7 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
   const [editando, setEditando] = useState(false)
   const [cuota, setCuota] = useState(String(prestamo.cuota_diaria))
   const [numEdit, setNumEdit] = useState(String(prestamo.num_cuotas || ''))
+  const [diaEdit, setDiaEdit] = useState(prestamo.dia_cobro ?? null)
   const [nota, setNota] = useState(prestamo.nota || '')
   const [inicio, setInicio] = useState(prestamo.fecha_inicio)
   const [guardando, setGuardando] = useState(false)
@@ -560,7 +585,7 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
 
   async function guardarCambios() {
     setGuardando(true)
-    await supabase.from('prest_prestamos').update({ cuota_diaria: soloNumero(cuota) || prestamo.cuota_diaria, num_cuotas: frecuenciaDe(prestamo) === 'diario' ? null : (soloNumero(numEdit) || prestamo.num_cuotas), nota: nota.trim() || null, fecha_inicio: inicio || prestamo.fecha_inicio }).eq('id', prestamo.id)
+    await supabase.from('prest_prestamos').update({ cuota_diaria: soloNumero(cuota) || prestamo.cuota_diaria, num_cuotas: frecuenciaDe(prestamo) === 'diario' ? null : (soloNumero(numEdit) || prestamo.num_cuotas), dia_cobro: usaDiaFijo(frecuenciaDe(prestamo)) ? diaEdit : null, nota: nota.trim() || null, fecha_inicio: inicio || prestamo.fecha_inicio }).eq('id', prestamo.id)
     setGuardando(false); setEditando(false); onCambio()
   }
   async function borrarPago(p) {
@@ -589,7 +614,7 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
         <Fila t="Total a pagar" v={pesos(e.totalBase)}/>
         {e.totalRecargos > 0 && <Fila t="Interés por retraso" v={`+ ${pesos(e.totalRecargos)}`} color={C.rojo}/>}
         {e.vence && <Fila t="Debía terminar" v={fechaLarga(e.vence)} color={e.vencido ? C.rojo : C.texto}/>}
-        <Fila t="Forma de pago" v={`${FRECUENCIAS[e.frec].t} · ${textoPlan(e.plan, e.frec)}`}/>
+        <Fila t="Forma de pago" v={`${textoFrecuencia(prestamo)} · ${textoPlan(e.plan.filter(x => !x.recargo), e.frec)}`}/>
         {e.proxima && e.frec !== 'diario' && <Fila t="Próximo pago" v={`${pesos(e.proxima.valor)} · ${fechaCorta(e.proxima.fecha)}`} color={C.morado}/>}
         <Fila t="Ya pagó" v={pesos(e.pagado)} color={C.verde}/>
         <Fila t="Le falta" v={pesos(e.saldo)} fuerte color={e.saldo ? C.morado : C.verde}/>
@@ -682,6 +707,10 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
           {frecuenciaDe(prestamo) !== 'diario' && (<>
             <label style={etiqueta}># de {FRECUENCIAS[frecuenciaDe(prestamo)].cadaPl}</label>
             <input inputMode="numeric" value={numEdit} onChange={ev => setNumEdit(ev.target.value.replace(/[^\d]/g, ''))} style={input}/>
+          </>)}
+          {usaDiaFijo(frecuenciaDe(prestamo)) && (<>
+            <label style={etiqueta}>Día fijo de cobro</label>
+            <SelectorDiaFijo dia={diaEdit} onCambio={setDiaEdit}/>
           </>)}
           <label style={etiqueta}>Primer día de cobro / primer pago</label>
           <input type="date" value={inicio} onChange={ev => setInicio(ev.target.value)} style={input}/>
@@ -1522,7 +1551,7 @@ export default function PrestamosPage() {
                   <Dato t="Prestó" v={pesos(p.monto)}/>
                   <Dato t={`Interés ${Number(p.interes_pct)}%`} v={pesos(e.interes)}/>
                   <Dato t="Total" v={pesos(e.total)}/>
-                  <Dato t={FRECUENCIAS[e.frec].t} v={pesos(e.cuota)}/>
+                  <Dato t={FRECUENCIAS[e.frec].t + (usaDiaFijo(e.frec) && p.dia_cobro != null ? ' · ' + DIAS_SEMANA[p.dia_cobro].slice(0, 3) : '')} v={pesos(e.cuota)}/>
                 </div>
                 <Barra pagado={e.pagado} total={e.total}/>
               </button>
