@@ -496,6 +496,7 @@ function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onD
 // ═══════════════════════ Detalle de un préstamo (pagos, días e historial) ═══════════════════════
 function textoCambio(h) {
   const a = h.antes, d = h.despues
+  if (h.tabla === 'prest_ubicaciones') return h.accion === 'borrar' ? `📍 Borró la ubicación "${a?.nombre}"` : `📍 ${h.accion === 'crear' ? 'Marcó' : 'Cambió'} la ubicación "${d?.nombre}"`
   if (h.tabla === 'prest_recargos') {
     if (h.accion === 'crear') return `⏰ Interés por retraso: +${pesos(d?.valor)} (${d?.pct}% × ${d?.dias} días sobre ${pesos(d?.base)})${d?.nota ? ' · ' + d.nota : ''}`
     if (h.accion === 'borrar') return `Quitó el interés por retraso de ${pesos(a?.valor)}`
@@ -527,7 +528,7 @@ function textoCambio(h) {
   return `Préstamo: ${cambios.join(' · ') || 'editado'}`
 }
 
-function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar, onCobrar, onMora }) {
+function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar, onCobrar, onMora, onUbicaciones, numUbicaciones = 0 }) {
   const e = estadoPrestamo(prestamo, pagos, fecha)
   const [historial, setHistorial] = useState(null)
   const [editando, setEditando] = useState(false)
@@ -602,6 +603,7 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
         </div>
         {e.saldo > 0 && <button type="button" onClick={onCobrar} style={{ ...btn('#25d366'), width: '100%', marginTop: 8 }}>💬 Enviar cobro por WhatsApp</button>}
       </>)}
+      <button type="button" onClick={onUbicaciones} style={{ ...btn('#fff', C.morado), width: '100%', marginTop: 8, border: `1.5px solid ${C.morado}` }}>📍 {numUbicaciones ? `Ubicaciones (${numUbicaciones}) · cómo llegar` : 'Marcar ubicación del cliente'}</button>
       {fecha === hoyCol() && <AvisoMora mora={moraPendiente(prestamo, pagos, fecha)} onAplicar={onMora}/>}
       {(prestamo.recargos || []).length > 0 && (<>
         <h3 style={{ margin: '20px 0 8px', color: C.texto }}>Intereses por retraso</h3>
@@ -988,6 +990,161 @@ function VentanaMora({ prestamo, cliente, mora, onCerrar, onGuardado }) {
   )
 }
 
+// ═══════════════════════ Ubicaciones del cliente ═══════════════════════
+// Una o varias (casa, trabajo, negocio…) para que cualquiera que vaya a recoger sepa llegar.
+// Cada una: punto GPS o link de Google Maps + dirección + descripción (ej: casa de rejas blancas, 2º piso).
+const TIPOS_UBIC = ['Casa', 'Trabajo', 'Negocio', 'Otra']
+function coordsDeTexto(t) {
+  const s = String(t || '')
+  const m = s.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/[?&](?:q|query|destination|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || s.match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/)
+  return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null
+}
+const esLink = t => /^https?:\/\//i.test(String(t || '').trim())
+function linkMapa(u) {
+  if (u.lat != null && u.lng != null) return `https://www.google.com/maps/dir/?api=1&destination=${u.lat},${u.lng}`
+  if (esLink(u.link)) return u.link.trim()
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((u.direccion || '') + ' Armenia Quindío')}`
+}
+function textoCompartir(cliente, u) {
+  return [
+    `📍 *${cliente?.nombre || 'Cliente'}* · ${u.nombre}`,
+    u.direccion ? `🏠 ${u.direccion}` : null,
+    u.nota ? `👀 ${u.nota}` : null,
+    cliente?.telefono ? `📞 ${cliente.telefono}` : null,
+    `🧭 ${linkMapa(u)}`,
+  ].filter(Boolean).join('\n')
+}
+
+// Formulario para marcar una ubicación nueva o especificar/corregir una que ya existe
+function FormUbicacion({ cliente, ubic, onListo, onCancelar }) {
+  const [nombre, setNombre] = useState(ubic?.nombre || 'Casa')
+  const [coords, setCoords] = useState(ubic?.lat != null ? { lat: ubic.lat, lng: ubic.lng } : null)
+  const [precision, setPrecision] = useState(null)
+  const [link, setLink] = useState(ubic?.link || '')
+  const [direccion, setDireccion] = useState(ubic?.direccion || '')
+  const [nota, setNota] = useState(ubic?.nota || '')
+  const [buscando, setBuscando] = useState(false)
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+
+  function usarMiUbicacion() {
+    setError('')
+    if (!navigator.geolocation) return setError('Este celular no deja usar la ubicación.')
+    setBuscando(true)
+    navigator.geolocation.getCurrentPosition(
+      pos => { setCoords({ lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) }); setPrecision(Math.round(pos.coords.accuracy)); setBuscando(false) },
+      err => { setBuscando(false); setError(err.code === 1 ? 'Diste "no permitir" la ubicación. Actívala en el navegador e intenta otra vez.' : 'No se pudo tomar la ubicación. Sal a un lugar abierto e intenta otra vez.') },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    )
+  }
+  async function guardar(e) {
+    e.preventDefault()
+    const c = coords || coordsDeTexto(link)
+    if (!c && !link.trim() && !direccion.trim()) return setError('Marca el punto con "Estoy aquí", pega un link de Google Maps o escribe la dirección.')
+    setGuardando(true)
+    const fila = {
+      nombre: nombre.trim() || 'Ubicación', lat: c?.lat ?? null, lng: c?.lng ?? null,
+      link: link.trim() || null, direccion: direccion.trim() || null, nota: nota.trim() || null,
+    }
+    const { error: err } = ubic
+      ? await supabase.from('prest_ubicaciones').update(fila).eq('id', ubic.id)
+      : await supabase.from('prest_ubicaciones').insert({ ...fila, cliente_id: cliente.id })
+    setGuardando(false)
+    if (err) return setError('No se pudo guardar. Intenta otra vez.')
+    onListo()
+  }
+
+  return (
+    <form onSubmit={guardar} style={{ ...caja, padding: 14, marginTop: 12, borderColor: C.morado2 }}>
+      <div style={{ fontWeight: 900, color: C.morado }}>{ubic ? `Especificar "${ubic.nombre}"` : 'Nueva ubicación'}</div>
+
+      <label style={etiqueta}>1. ¿Qué lugar es?</label>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {TIPOS_UBIC.map(t => {
+          const act = t === 'Otra' ? !TIPOS_UBIC.slice(0, 3).includes(nombre) : nombre === t
+          return (
+            <button key={t} type="button" onClick={() => setNombre(t === 'Otra' ? '' : t)}
+              style={{ height: 38, padding: '0 14px', borderRadius: 999, border: `1.5px solid ${act ? C.morado : C.borde}`, background: act ? C.morado : '#fff', color: act ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{t}</button>
+          )
+        })}
+      </div>
+      {!TIPOS_UBIC.slice(0, 3).includes(nombre) && <input value={nombre} onChange={e => setNombre(e.target.value)} style={{ ...input, marginTop: 8 }} placeholder="Ej: Donde la mamá"/>}
+
+      <label style={etiqueta}>2. Marcar el punto en el mapa</label>
+      <button type="button" onClick={usarMiUbicacion} disabled={buscando}
+        style={{ ...btn(coords ? C.verde : C.morado), width: '100%', height: 54, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+        {buscando ? 'Buscando…' : coords ? `✓ Punto marcado${precision ? ` (±${precision} m)` : ''} · tocar para volver a marcar` : '📍 Estoy aquí: usar mi ubicación'}
+      </button>
+      <div style={{ color: C.muted, fontSize: '.82rem', margin: '6px 0' }}>Úsalo cuando estés en el lugar. O pega el link que te mande el cliente:</div>
+      <input value={link} onChange={e => setLink(e.target.value)} style={input} placeholder="Link de Google Maps (opcional)"/>
+
+      <label style={etiqueta}>3. Especificar</label>
+      <input value={direccion} onChange={e => setDireccion(e.target.value)} style={input} placeholder="Dirección: Ej: Mz 6 Casa 8, barrio La Patria"/>
+      <textarea value={nota} onChange={e => setNota(e.target.value)} rows={3}
+        style={{ ...input, height: 'auto', padding: '12px 14px', marginTop: 8, resize: 'vertical', fontFamily: 'inherit' }}
+        placeholder="Descripción: Ej: casa de rejas blancas, segundo piso, timbre de abajo"/>
+
+      {error && <div style={{ marginTop: 10, color: C.rojo, fontWeight: 700 }}>{error}</div>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button type="submit" disabled={guardando} style={{ ...btn(C.verde), flex: 1 }}>{guardando ? 'Guardando…' : 'Guardar ubicación'}</button>
+        {onCancelar && <button type="button" onClick={onCancelar} style={btn('#fff', C.texto)}>Cancelar</button>}
+      </div>
+    </form>
+  )
+}
+
+function VentanaUbicaciones({ cliente, ubicaciones, onCerrar, onCambio }) {
+  const [editando, setEditando] = useState(ubicaciones.length === 0 ? 'nueva' : null) // 'nueva' | id
+  async function borrar(u) {
+    if (!window.confirm(`¿Borrar la ubicación "${u.nombre}" de ${cliente.nombre}?`)) return
+    await supabase.from('prest_ubicaciones').delete().eq('id', u.id)
+    onCambio()
+  }
+  async function compartir(u) {
+    const texto = textoCompartir(cliente, u)
+    try {
+      if (navigator.share) { await navigator.share({ text: texto }); return }
+    } catch { return }
+    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
+  }
+  const listo = () => { setEditando(null); onCambio() }
+
+  return (
+    <Ventana titulo={`📍 Ubicaciones · ${cliente?.nombre || ''}`} onCerrar={onCerrar}>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {ubicaciones.map(u => editando === u.id ? (
+          <FormUbicacion key={u.id} cliente={cliente} ubic={u} onListo={listo} onCancelar={() => setEditando(null)}/>
+        ) : (
+          <div key={u.id} style={{ ...caja, padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+              <span style={{ fontSize: '1.5rem' }}>📍</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 900, fontSize: '1.08rem' }}>{u.nombre}</div>
+                {u.direccion && <div style={{ color: C.texto, fontWeight: 700, marginTop: 2 }}>🏠 {u.direccion}</div>}
+                {u.nota && <div style={{ color: C.texto2, marginTop: 2 }}>👀 {u.nota}</div>}
+                <div style={{ color: C.muted, fontSize: '.78rem', marginTop: 4 }}>
+                  {u.lat != null ? 'Punto exacto (GPS)' : u.link ? 'Link de Google Maps' : 'Solo dirección escrita'}{u.creado_por ? ` · la marcó ${u.creado_por.replace('@golmebol.com', '')}` : ''}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
+              <a href={linkMapa(u)} target="_blank" rel="noopener noreferrer" style={{ ...btn(C.morado), height: 44, fontSize: '.95rem', display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>🧭 Cómo llegar</a>
+              <button type="button" onClick={() => compartir(u)} style={{ ...btn('#25d366'), height: 44, fontSize: '.95rem' }}>📤 Enviar a quien recoge</button>
+              <button type="button" onClick={() => setEditando(u.id)} style={{ ...btn(C.moradoSuave, C.morado), height: 42, fontSize: '.92rem' }}>✏️ Especificar</button>
+              <button type="button" onClick={() => borrar(u)} style={{ ...btn('#fff', C.rojo), height: 42, fontSize: '.92rem', border: `1px solid ${C.rojo}` }}>🗑 Borrar</button>
+            </div>
+          </div>
+        ))}
+        {ubicaciones.length === 0 && editando !== 'nueva' && <div style={{ color: C.muted }}>Todavía no tiene ubicaciones.</div>}
+      </div>
+
+      {editando === 'nueva'
+        ? <FormUbicacion cliente={cliente} onListo={listo} onCancelar={ubicaciones.length ? () => setEditando(null) : null}/>
+        : <button type="button" onClick={() => setEditando('nueva')} style={{ ...btn(C.morado), width: '100%', marginTop: 12 }}>+ Marcar {ubicaciones.length ? 'otra ' : ''}ubicación</button>}
+    </Ventana>
+  )
+}
+
 // ═══════════════════════ Página ═══════════════════════
 export default function PrestamosPage() {
   const navigate = useNavigate()
@@ -1009,6 +1166,8 @@ export default function PrestamosPage() {
   const [cobros, setCobros] = useState([])
   const [cobrarIds, setCobrarIds] = useState(null) // lista de préstamos a cobrar por WhatsApp
   const [moraId, setMoraId] = useState(null)
+  const [ubicaciones, setUbicaciones] = useState([])
+  const [ubicClienteId, setUbicClienteId] = useState(null)
   const [renovarId, setRenovarId] = useState(null)
   const [verEjercicio, setVerEjercicio] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
@@ -1030,14 +1189,16 @@ export default function PrestamosPage() {
   const tieneAcceso = acceso && acceso.email === emailSesion ? acceso.ok : null
 
   const cargar = useCallback(async () => {
-    const [c, p, g, n, k, rc] = await Promise.all([
+    const [c, p, g, n, k, rc, ub] = await Promise.all([
       supabase.from('prest_clientes').select('*').order('nombre'),
       supabase.from('prest_prestamos').select('*').neq('estado', 'anulado').order('created_at'),
       supabase.from('prest_pagos').select('*').order('fecha'),
       supabase.from('prest_no_pagos').select('*'),
       supabase.from('prest_cobros').select('id, prestamo_id, fecha, created_at').gte('fecha', sumarDias(hoyCol(), -60)),
       supabase.from('prest_recargos').select('*').order('fecha'),
+      supabase.from('prest_ubicaciones').select('*').order('created_at'),
     ])
+    setUbicaciones(ub.error ? [] : (ub.data || []))
     const recargos = rc.error ? [] : (rc.data || [])
     setClientes(c.data || []); setPrestamos((p.data || []).map(x => ({ ...x, recargos: recargos.filter(r => r.prestamo_id === x.id) }))); setPagos(g.data || []); setNoPagos(n.error ? [] : (n.data || [])); setCobros(k.error ? [] : (k.data || []))
     setCargando(false)
@@ -1212,6 +1373,15 @@ export default function PrestamosPage() {
                     <div style={{ fontWeight: 900, fontSize: '1.15rem', lineHeight: 1.15 }}>{c?.nombre || 'Cliente'}{p.renovacion_de && <span style={{ marginLeft: 8, verticalAlign: 'middle', padding: '2px 8px', borderRadius: 999, background: C.moradoSuave, color: C.morado, fontSize: '.72rem', fontWeight: 900 }}>🔄 RENOVÓ</span>}</div>
                     <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       <Chip tipo={e.tipo} e={e}/>
+                      {(() => {
+                        const n = ubicaciones.filter(u => u.cliente_id === p.cliente_id).length
+                        return (
+                          <span role="button" tabIndex={0} onClick={ev => { ev.stopPropagation(); setUbicClienteId(p.cliente_id) }}
+                            style={{ padding: '6px 10px', borderRadius: 999, background: n ? C.moradoSuave : '#fff', border: `1.5px ${n ? 'solid' : 'dashed'} ${C.morado}`, color: C.morado, fontWeight: 800, fontSize: '.82rem', cursor: 'pointer' }}>
+                            📍 {n ? `${n} ${n === 1 ? 'ubicación' : 'ubicaciones'}` : 'Marcar ubicación'}
+                          </span>
+                        )
+                      })()}
                       {(e.tipo === 'atrasado' || e.tipo === 'pendiente') && (
                         cobros.some(x => x.prestamo_id === p.id && x.fecha === hoyCol())
                           ? <span style={{ padding: '6px 10px', borderRadius: 999, background: C.verdeSuave, color: C.verde, fontWeight: 800, fontSize: '.82rem' }}>💬 Cobrado hoy</span>
@@ -1280,6 +1450,10 @@ export default function PrestamosPage() {
       )}
 
       {verEjercicio && <Ejercicio onCerrar={() => setVerEjercicio(false)}/>}
+      {ubicClienteId && porCliente[ubicClienteId] && (
+        <VentanaUbicaciones cliente={porCliente[ubicClienteId]} ubicaciones={ubicaciones.filter(u => u.cliente_id === ubicClienteId)}
+          onCerrar={() => setUbicClienteId(null)} onCambio={cargar}/>
+      )}
       {moraId && (() => {
         const pr = prestamos.find(x => x.id === moraId)
         const mora = pr && moraPendiente(pr, pagosDe[pr.id] || [], hoyCol())
@@ -1305,13 +1479,14 @@ export default function PrestamosPage() {
             }}/>
         )
       })()}
-      {detalle && !pagoAbierto && !renovarId && !moraId && (
+      {detalle && !pagoAbierto && !renovarId && !moraId && !ubicClienteId && (
         <Detalle prestamo={detalle} cliente={porCliente[detalle.cliente_id]} pagos={pagosDe[detalle.id] || []} noPagos={noPagos.filter(x => x.prestamo_id === detalle.id)} fecha={fecha}
           onCerrar={() => setDetalleId(null)} onCambio={cargar}
           onPago={pago => setPagoAbierto({ prestamoId: detalle.id, pago: pago?.id ? pago : null })}
           onRenovar={() => setRenovarId(detalle.id)}
           onCobrar={() => { setDetalleId(null); setCobrarIds([detalle.id]) }}
-          onMora={() => setMoraId(detalle.id)}/>
+          onMora={() => setMoraId(detalle.id)}
+          onUbicaciones={() => setUbicClienteId(detalle.cliente_id)} numUbicaciones={ubicaciones.filter(u => u.cliente_id === detalle.cliente_id).length}/>
       )}
       {prestamoPago && (
         <VentanaPago prestamo={prestamoPago} cliente={porCliente[prestamoPago.cliente_id]} fecha={fecha} pago={pagoAbierto.pago}

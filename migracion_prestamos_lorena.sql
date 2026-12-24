@@ -341,3 +341,31 @@ drop trigger if exists prest_estado_recargos on public.prest_recargos;
 create trigger prest_estado_recargos after insert or update or delete on public.prest_recargos
   for each row execute function public.prest_actualizar_estado();
 
+-- ═══════════════════════════════════════════════════════════════════════════
+-- UBICACIONES DE LOS CLIENTES (una o varias: casa, trabajo, negocio…)
+-- Punto GPS o link de Google Maps + dirección + descripción, para que cualquiera
+-- que vaya a recoger sepa llegar.
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_ubicaciones (
+  id          uuid primary key default gen_random_uuid(),
+  cliente_id  uuid not null references public.prest_clientes(id) on delete restrict,
+  nombre      text not null default 'Casa',
+  lat         double precision,
+  lng         double precision,
+  link        text,
+  direccion   text,   -- ej: Mz 6 Casa 8, barrio La Patria
+  nota        text,   -- ej: casa de rejas blancas, segundo piso
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_ubicaciones_cliente_idx on public.prest_ubicaciones(cliente_id);
+alter table public.prest_ubicaciones enable row level security;
+revoke all on public.prest_ubicaciones from anon;
+grant select, insert, update, delete on public.prest_ubicaciones to authenticated;
+drop policy if exists prest_ubicaciones_admin on public.prest_ubicaciones;
+create policy prest_ubicaciones_admin on public.prest_ubicaciones for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+drop trigger if exists prest_hist_ubicaciones on public.prest_ubicaciones;
+create trigger prest_hist_ubicaciones after insert or update or delete on public.prest_ubicaciones
+  for each row execute function public.prest_registrar_cambio();
+
