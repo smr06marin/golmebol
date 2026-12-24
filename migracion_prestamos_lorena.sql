@@ -194,8 +194,18 @@ create policy prest_historial_admin on public.prest_historial for select to auth
 alter table public.prest_prestamos add column if not exists renovacion_de uuid references public.prest_prestamos(id) on delete restrict;
 alter table public.prest_prestamos add column if not exists entregado numeric(14,0);
 
+-- Forma de pago: diario (cada día de cobro), semanal (cada 7 días) o quincenal (cada 15 días).
+-- cuota_diaria = valor de cada cuota (del día, de la semana o de la quincena).
+-- num_cuotas = cuántas semanas/quincenas (la última cuota se ajusta a lo que falte). En diario va vacío.
+alter table public.prest_prestamos add column if not exists frecuencia text not null default 'diario';
+alter table public.prest_prestamos add column if not exists num_cuotas int;
+alter table public.prest_prestamos drop constraint if exists prest_prestamos_frecuencia_check;
+alter table public.prest_prestamos add constraint prest_prestamos_frecuencia_check check (frecuencia in ('diario', 'semanal', 'quincenal'));
+
+drop function if exists public.prest_renovar(uuid, numeric, numeric, numeric, date, text);
 create or replace function public.prest_renovar(
-  p_anterior uuid, p_monto numeric, p_interes numeric, p_cuota numeric, p_inicio date, p_nota text default null
+  p_anterior uuid, p_monto numeric, p_interes numeric, p_cuota numeric, p_inicio date, p_nota text default null,
+  p_frecuencia text default 'diario', p_num_cuotas int default null
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare
   ant    prest_prestamos%rowtype;
@@ -213,8 +223,10 @@ begin
   saldo := greatest(0, ant.total - pagado);
   if saldo > p_monto then raise exception 'El nuevo prestamo debe ser mayor a lo que todavia debe (%)', saldo; end if;
 
-  insert into prest_prestamos (cliente_id, monto, interes_pct, cuota_diaria, fecha_prestamo, fecha_inicio, nota, renovacion_de, entregado)
-  values (ant.cliente_id, p_monto, coalesce(p_interes, 32), p_cuota, hoy, coalesce(p_inicio, hoy + 1), p_nota, ant.id, p_monto - saldo)
+  insert into prest_prestamos (cliente_id, monto, interes_pct, cuota_diaria, frecuencia, num_cuotas, fecha_prestamo, fecha_inicio, nota, renovacion_de, entregado)
+  values (ant.cliente_id, p_monto, coalesce(p_interes, 32), p_cuota, coalesce(p_frecuencia, 'diario'),
+          case when coalesce(p_frecuencia, 'diario') = 'diario' then null else p_num_cuotas end,
+          hoy, coalesce(p_inicio, hoy + 1), p_nota, ant.id, p_monto - saldo)
   returning id into nuevo;
 
   if saldo > 0 then
@@ -225,6 +237,6 @@ begin
   end if;
   return nuevo;
 end $$;
-revoke all on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text) from public, anon;
-grant execute on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text) to authenticated;
+revoke all on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text, text, int) from public, anon;
+grant execute on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text, text, int) to authenticated;
 

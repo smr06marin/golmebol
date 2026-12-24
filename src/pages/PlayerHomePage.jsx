@@ -19,7 +19,7 @@ import { arteDe, NOMBRE_NIVEL, poligonoCss } from '../components/card/designs/ca
 import CardProgressSection from '../components/card/CardProgressSection'
 import SponsorSplash from '../components/card/SponsorSplash'
 import { EncabezadoPanel, Saludo, CuerpoPanel, TarjetaPanel, BotonVerde, BotonContorno, FilaPanel, MasOpciones, BotonVolver, G } from '../components/PanelUI'
-import { Target, Newspaper, Layers, Printer, Hourglass } from 'lucide-react'
+import { Target, Newspaper, Layers, Printer, Hourglass, Wallet } from 'lucide-react'
 import SubidaFotoJugador, { EjemploFotoPerfil, EjemploFotoTarjeta } from '../components/SubidaFotoJugador'
 import { fmtHoraDate } from '../lib/horaHelpers'
 import { abrirChatAyuda } from '../lib/abrirChat'
@@ -88,9 +88,37 @@ function NotifBanner({ notifs, onDismiss }) {
 let CACHE_PERFIL = leerCopiaPerfil()
 function guardarCopiaEnCelular() { if (CACHE_PERFIL) guardarCopiaPerfil(CACHE_PERFIL) }
 
+// Préstamos: solo lo ven las cuentas autorizadas en prest_admins (la base lo decide, no el celular)
+function usePrestamosAcceso(userId) {
+  const [ok, setOk] = useState(false)
+  useEffect(() => {
+    if (!userId) return
+    let vivo = true
+    supabase.rpc('prest_es_admin').then(({ data, error }) => { if (vivo && !error) setOk(!!data) })
+    return () => { vivo = false }
+  }, [userId])
+  return ok
+}
+
+function TarjetaPrestamos({ onAbrir }) {
+  return (
+    <button type="button" onClick={onAbrir}
+      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: '16px 18px', borderRadius: 18, border: 'none', cursor: 'pointer', textAlign: 'left', marginBottom: 14,
+        background: 'linear-gradient(120deg, #5b3fa8, #7c5cd6)', color: '#fff', boxShadow: '0 10px 26px rgba(91,63,168,.35)' }}>
+      <span style={{ width: 48, height: 48, borderRadius: 14, background: 'rgba(255,255,255,.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Wallet size={26}/></span>
+      <span style={{ flex: 1 }}>
+        <span style={{ display: 'block', fontWeight: 900, fontSize: '1.2rem' }}>Préstamos</span>
+        <span style={{ display: 'block', opacity: .85, fontSize: '.92rem' }}>Planilla del día, pagos y clientes</span>
+      </span>
+      <span style={{ fontSize: '1.6rem', fontWeight: 900 }}>›</span>
+    </button>
+  )
+}
+
 export default function PlayerHomePage() {
   const navigate   = useNavigate()
   const { user }   = useAuthStore() // ya validado por PlayerRoute — evita otra ida y vuelta al login
+  const prestamosOk = usePrestamosAcceso(user?.id)
   const [player,            setPlayer]            = useState(null)
   const [stats,             setStats]             = useState(null)
   const [torneos,           setTorneos]           = useState([])
@@ -702,6 +730,7 @@ export default function PlayerHomePage() {
         usuario={player} actual="jugador" onLogout={handleLogout}/>
       <CuerpoPanel>
         <Saludo nombre={player.name?.split(' ')[0] || ''} texto={PREDIX_ACTIVO ? 'Tu acceso por ahora es solo a Predix' : 'Todavía no estás en ningún equipo'}/>
+        {prestamosOk && <TarjetaPrestamos onAbrir={() => navigate('/jugador/prestamos')}/>}
         {PREDIX_ACTIVO ? (
           <TarjetaPanel icono={Target} titulo="Predix">
             <div style={{ fontSize: '1rem', color: G.text2, lineHeight: 1.5, marginBottom: '16px' }}>
@@ -966,6 +995,7 @@ export default function PlayerHomePage() {
       {/* INICIO: lo de todos los días, grande y ordenado */}
       {tab === 'inicio' && (
         <CuerpoPanel>
+          {prestamosOk && <TarjetaPrestamos onAbrir={() => navigate('/jugador/prestamos')}/>}
 
           <InicioJugador
             player={player} userId={user?.id} nombre={nombre} stats={stats} cardStats={cardStats} cardType={cardType}

@@ -69,37 +69,117 @@ export function fechaFinEstimada(desde, diasQueFaltan) {
   return d
 }
 
+// ── Formas de pago ──
+// diario: una cuota cada día de cobro (sin domingos ni festivos)
+// semanal: cuotas cada 7 días (normalmente 5: 4 iguales y la última con lo que falta)
+// quincenal: cuotas cada 15 días (normalmente 2 iguales)
+export const FRECUENCIAS = {
+  diario: { t: 'Diario', cada: 'día', cadaPl: 'días', dias: 1 },
+  semanal: { t: 'Semanal', cada: 'semana', cadaPl: 'semanas', dias: 7 },
+  quincenal: { t: 'Quincenal', cada: 'quincena', cadaPl: 'quincenas', dias: 15 },
+}
+export const frecuenciaDe = p => (FRECUENCIAS[p?.frecuencia] ? p.frecuencia : 'diario')
+
+// Recordatorio de los precios de siempre (se puede negociar, es solo una guía).
+// Con el 32 %: 100.000 → total 132.000 → 4.000 diarios (33 días),
+// semanal 4 semanas de 24.000 y la última de 36.000, quincenal 2 de 66.000.
+export function sugerencia(monto, pct = 32) {
+  const m = Number(monto) || 0
+  const total = Math.round(m * (1 + (Number(pct) || 0) / 100))
+  const redondo = v => Math.round(v / 100) * 100
+  const diario = redondo(total / 33)
+  const semanal = redondo(diario * 6)                 // 6 días de cobro por semana
+  const ultimaSemana = total - semanal * 4
+  const quincena = Math.ceil(total / 2 / 100) * 100
+  const ultimaQuincena = total - quincena
+  return {
+    total, interes: total - m,
+    diario: { cuota: diario, num: Math.ceil(total / (diario || 1)) },
+    semanal: { cuota: semanal, num: 5, ultima: ultimaSemana },
+    quincenal: { cuota: quincena, num: 2, ultima: ultimaQuincena },
+  }
+}
+
+// Fecha de cobro: si cae domingo o festivo pasa al siguiente día de cobro
+const ajustar = d => (esDiaCobro(d) ? d : siguienteDiaCobro(d))
+
+// Calendario de pagos del préstamo: [{ fecha, valor, n }]
+export function cronograma(p, tope = 600) {
+  const total = Number(p.total) || 0
+  const cuota = Math.max(1, Number(p.cuota_diaria) || 1)
+  const frec = frecuenciaDe(p)
+  const out = []
+  if (!total || !p.fecha_inicio) return out
+  if (frec === 'diario') {
+    let acum = 0
+    for (let d = p.fecha_inicio; acum < total && out.length < tope; d = sumarDias(d, 1)) {
+      if (!esDiaCobro(d)) continue
+      const v = Math.min(cuota, total - acum)
+      acum += v
+      out.push({ fecha: d, valor: v, n: out.length + 1 })
+    }
+    return out
+  }
+  const paso = FRECUENCIAS[frec].dias
+  const n = Math.max(1, Number(p.num_cuotas) || (frec === 'semanal' ? 5 : 2))
+  let acum = 0
+  for (let k = 0; k < n && acum < total; k++) {
+    const v = k === n - 1 ? total - acum : Math.min(cuota, total - acum)
+    acum += v
+    out.push({ fecha: ajustar(sumarDias(p.fecha_inicio, k * paso)), valor: v, n: k + 1 })
+  }
+  return out
+}
+
 // ── Estado de un préstamo visto en una fecha ──
 // pagos: los pagos de ese préstamo. Solo cuentan los pagos hasta la fecha que se está mirando.
 export function estadoPrestamo(p, pagos, fecha) {
   const total = Number(p.total) || 0
   const cuota = Number(p.cuota_diaria) || 1
+  const frec = frecuenciaDe(p)
   const hasta = pagos.filter(x => x.fecha <= fecha)
   const pagado = hasta.reduce((s, x) => s + Number(x.valor), 0)
   // Lo cobrado ese día no cuenta lo que se descontó por una renovación (esa plata no entró)
   const sinRenovacion = x => Number(x.valor) - (x.medios || []).filter(m => m.medio === 'renovacion').reduce((s, m) => s + Number(m.valor), 0)
   const pagadoDia = hasta.filter(x => x.fecha === fecha).reduce((s, x) => s + sinRenovacion(x), 0)
   const saldo = Math.max(0, total - pagado)
+
+  const plan = cronograma(p)
+  const esperadoHasta = d => plan.reduce((s, x) => s + (x.fecha <= d ? x.valor : 0), 0)
   const ayer = sumarDias(fecha, -1)
-  const diasHastaAyer = contarDiasCobro(p.fecha_inicio, ayer)
-  const esperadoAyer = Math.min(total, cuota * diasHastaAyer)
-  const cobraHoy = esDiaCobro(fecha) && fecha >= p.fecha_inicio
-  const esperadoHoy = Math.min(total, esperadoAyer + (cobraHoy ? cuota : 0))
+  const esperadoAyer = esperadoHasta(ayer)
+  const esperadoHoy = esperadoHasta(fecha)
+  const cobraHoy = plan.some(x => x.fecha === fecha)
   const atraso = Math.max(0, esperadoAyer - pagado)
-  const diasAtraso = atraso > 0 ? Math.ceil(atraso / cuota) : 0
+  // cuántas cuotas (días / semanas / quincenas) están sin cubrir
+  let acum = 0, cuotasAtraso = 0
+  for (const x of plan) { if (x.fecha > ayer) break; acum += x.valor; if (acum > pagado) cuotasAtraso++ }
   const faltaHoy = saldo > 0 && cobraHoy ? Math.max(0, esperadoHoy - pagado) - atraso : 0
   const adelanto = Math.max(0, pagado - esperadoHoy)
-  const diasQueFaltan = Math.ceil(saldo / cuota)
-  const desdeFin = fecha < p.fecha_inicio ? p.fecha_inicio : (pagadoDia >= cuota || !cobraHoy ? sumarDias(fecha, 1) : fecha)
-  const fin = saldo > 0 ? fechaFinEstimada(desdeFin, diasQueFaltan) : null
+
+  // Próxima cuota que le toca (lo que le falta de la primera cuota sin cubrir)
+  let proxima = null
+  acum = 0
+  for (const x of plan) { acum += x.valor; if (acum > pagado) { proxima = { fecha: x.fecha, valor: Math.min(x.valor, acum - pagado), n: x.n }; break } }
+
+  let fin = null
+  if (saldo > 0) {
+    if (frec === 'diario') {
+      const desdeFin = fecha < p.fecha_inicio ? p.fecha_inicio : (pagadoDia >= cuota || !esDiaCobro(fecha) ? sumarDias(fecha, 1) : fecha)
+      fin = fechaFinEstimada(desdeFin, Math.ceil(saldo / cuota))
+    } else fin = plan.length ? plan[plan.length - 1].fecha : null
+  }
 
   let tipo
   if (p.estado === 'anulado') tipo = 'anulado'
   else if (saldo <= 0) tipo = 'pagado'
-  else if (fecha < p.fecha_inicio) tipo = 'espera'
-  else if (diasAtraso > 0) tipo = 'atrasado'
+  else if (fecha < p.fecha_inicio && !cobraHoy) tipo = 'espera'
+  else if (cuotasAtraso > 0) tipo = 'atrasado'
   else if (faltaHoy > 0) tipo = 'pendiente'
   else tipo = 'aldia'
 
-  return { total, cuota, pagado, pagadoDia, saldo, atraso, diasAtraso, faltaHoy, adelanto, diasQueFaltan, fin, tipo, cobraHoy, interes: total - Number(p.monto) }
+  return {
+    total, cuota, frec, pagado, pagadoDia, saldo, atraso, diasAtraso: cuotasAtraso, cuotasAtraso, faltaHoy, adelanto,
+    diasQueFaltan: Math.ceil(saldo / cuota), fin, tipo, cobraHoy, proxima, plan, interes: total - Number(p.monto),
+  }
 }

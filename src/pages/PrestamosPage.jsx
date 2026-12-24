@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
-  siguienteDiaCobro, estadoPrestamo, diasCobroLista,
+  siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
 } from '../lib/prestamosCalc'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// golmebol.com/lorena — Cuaderno digital de préstamos
-// Solo se entra con correo y contraseña (y el correo debe estar autorizado en prest_admins).
+// golmebol.com/jugador/prestamos — Cuaderno digital de préstamos
+// Se entra como jugador (cédula + contraseña de Golmebol). Solo las cédulas autorizadas en prest_admins
+// (como 1094887694@golmebol.com) ven el botón y pueden abrir esta página.
 // Cada día se ve la "planilla del día": quién pagó, quién falta y quién está atrasado.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -31,41 +33,6 @@ const caja = { background: C.card, border: `1px solid ${C.borde}`, borderRadius:
 const input = { width: '100%', height: 52, borderRadius: 14, border: `1.5px solid ${C.borde}`, padding: '0 14px', fontSize: '1.08rem', color: C.texto, background: '#fff', outline: 'none', boxSizing: 'border-box' }
 const etiqueta = { display: 'block', fontWeight: 800, fontSize: '.92rem', color: C.texto2, margin: '14px 0 6px' }
 const btn = (fondo, color = '#fff') => ({ height: 52, borderRadius: 14, border: 'none', background: fondo, color, fontWeight: 800, fontSize: '1.05rem', cursor: 'pointer', padding: '0 18px' })
-
-// ═══════════════════════ Entrada con correo y contraseña ═══════════════════════
-function Entrar({ onListo }) {
-  const [email, setEmail] = useState('')
-  const [clave, setClave] = useState('')
-  const [ver, setVer] = useState(false)
-  const [error, setError] = useState('')
-  const [cargando, setCargando] = useState(false)
-  async function entrar(e) {
-    e.preventDefault()
-    setError(''); setCargando(true)
-    const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password: clave })
-    setCargando(false)
-    if (err) { setError('Correo o contraseña incorrectos.'); return }
-    onListo()
-  }
-  return (
-    <div style={{ minHeight: '100vh', background: C.fondo, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}>
-      <form onSubmit={entrar} style={{ ...caja, width: '100%', maxWidth: 400, padding: '28px 22px' }}>
-        <div style={{ width: 58, height: 58, borderRadius: 18, background: C.morado, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', fontWeight: 900 }}>$</div>
-        <h1 style={{ margin: '16px 0 4px', fontSize: '1.7rem', color: C.texto }}>Préstamos</h1>
-        <div style={{ color: C.texto2 }}>Entra con tu correo y contraseña.</div>
-        <label style={etiqueta}>Correo</label>
-        <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} style={input} placeholder="tucorreo@gmail.com"/>
-        <label style={etiqueta}>Contraseña</label>
-        <div style={{ position: 'relative' }}>
-          <input type={ver ? 'text' : 'password'} autoComplete="current-password" required value={clave} onChange={e => setClave(e.target.value)} style={{ ...input, paddingRight: 86 }}/>
-          <button type="button" onClick={() => setVer(v => !v)} style={{ position: 'absolute', right: 8, top: 8, height: 36, borderRadius: 10, border: 'none', background: C.moradoSuave, color: C.morado, fontWeight: 800, padding: '0 12px', cursor: 'pointer' }}>{ver ? 'Ocultar' : 'Ver'}</button>
-        </div>
-        {error && <div style={{ marginTop: 12, color: C.rojo, fontWeight: 700 }}>{error}</div>}
-        <button type="submit" disabled={cargando} style={{ ...btn(C.morado), width: '100%', marginTop: 20, opacity: cargando ? .6 : 1 }}>{cargando ? 'Entrando…' : 'Entrar'}</button>
-      </form>
-    </div>
-  )
-}
 
 // ═══════════════════════ Ventana (modal) sencilla ═══════════════════════
 function Ventana({ titulo, onCerrar, children }) {
@@ -95,8 +62,10 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
   const [monto, setMonto] = useState('')
   const [pct, setPct] = useState('32')
   const [cuota, setCuota] = useState('')
+  const [frec, setFrec] = useState('diario')
+  const [num, setNum] = useState('')
   const [fechaP, setFechaP] = useState(hoy)
-  const [inicio, setInicio] = useState(siguienteDiaCobro(hoy))
+  const [inicio, setInicio] = useState(primerCobro(hoy, 'diario'))
   const [nota, setNota] = useState('')
   const [yaPago, setYaPago] = useState('')
   const [error, setError] = useState('')
@@ -106,16 +75,17 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
   const existente = clientes.find(c => c.nombre.trim().toLowerCase() === nombre.trim().toLowerCase())
   const m = soloNumero(monto), q = soloNumero(cuota), pc = Number(pct) || 0
   const total = Math.round(m * (1 + pc / 100))
-  const dias = q ? Math.ceil(total / q) : 0
-  let fin = null
-  if (dias) { let d = esDiaCobro(inicio) ? inicio : siguienteDiaCobro(inicio); for (let i = 1; i < dias; i++) d = siguienteDiaCobro(d); fin = d }
+  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const fin = plan.length ? plan[plan.length - 1].fecha : null
 
   async function guardar(e) {
     e.preventDefault()
     setError('')
     if (!nombre.trim()) return setError('Escribe el nombre del cliente.')
     if (!m) return setError('Escribe cuánto le prestaste.')
-    if (!q) return setError('Escribe la cuota diaria acordada.')
+    if (!q) return setError('Escribe la cuota acordada.')
+    if (frec !== 'diario' && !soloNumero(num)) return setError(`Escribe cuántas ${FRECUENCIAS[frec].cadaPl} son.`)
+    if (frec !== 'diario' && plan.reduce((a, x) => a + x.valor, 0) < total) return setError(`Con esas cuotas no alcanza a pagar los ${pesos(total)}. Sube la cuota o el número de ${FRECUENCIAS[frec].cadaPl}.`)
     setGuardando(true)
     let clienteId = existente?.id
     if (!clienteId) {
@@ -124,7 +94,8 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
       clienteId = data.id
     }
     const { data: nuevo, error: err2 } = await supabase.from('prest_prestamos').insert({
-      cliente_id: clienteId, monto: m, interes_pct: pc, cuota_diaria: q, fecha_prestamo: fechaP, fecha_inicio: inicio, nota: nota.trim() || null,
+      cliente_id: clienteId, monto: m, interes_pct: pc, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num),
+      fecha_prestamo: fechaP, fecha_inicio: inicio, nota: nota.trim() || null,
     }).select('id').single()
     if (err2) { setGuardando(false); return setError('No se pudo guardar el préstamo. Intenta otra vez.') }
     // Cliente antiguo: lo que ya había pagado antes de pasarlo a la app queda como un solo pago de ayer
@@ -167,32 +138,21 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
             <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={input}/>
           </div>
           <div>
-            <label style={etiqueta}>3. Cuota diaria</label>
-            <input inputMode="numeric" value={conPuntos(cuota)} onChange={e => setCuota(e.target.value)} style={{ ...input, fontWeight: 800 }} placeholder="5.000"/>
+            <label style={etiqueta}>Fecha del préstamo</label>
+            <input type="date" value={fechaP} onChange={e => { setFechaP(e.target.value); if (e.target.value) setInicio(primerCobro(e.target.value, frec)) }} style={input}/>
           </div>
         </div>
-        <PlazoChips total={total} onCuota={setCuota}/>
+
+        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={fechaP}/>
 
         {m > 0 && (
           <div style={{ ...caja, marginTop: 14, padding: 14, display: 'grid', gap: 6 }}>
             <Fila t="Prestado" v={pesos(m)}/>
             <Fila t={`Interés (${pc}%)`} v={pesos(total - m)}/>
             <Fila t="Total a pagar" v={pesos(total)} fuerte/>
-            {q > 0 && <Fila t="Termina de pagar en" v={`${dias} días de cobro`}/>}
-            {fin && <Fila t="Fecha aproximada" v={fechaLarga(fin)}/>}
+            {fin && <Fila t="Termina aprox." v={fechaLarga(fin)}/>}
           </div>
         )}
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div>
-            <label style={etiqueta}>Fecha del préstamo</label>
-            <input type="date" value={fechaP} onChange={e => { setFechaP(e.target.value); if (e.target.value) setInicio(siguienteDiaCobro(e.target.value)) }} style={input}/>
-          </div>
-          <div>
-            <label style={etiqueta}>Primer día de cobro</label>
-            <input type="date" value={inicio} onChange={e => setInicio(e.target.value)} style={input}/>
-          </div>
-        </div>
         {antiguo && (
           <div style={{ ...caja, marginTop: 14, padding: 14, borderColor: C.morado2 }}>
             <div style={{ fontWeight: 900, color: C.morado }}>Cliente antiguo</div>
@@ -214,16 +174,97 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
   )
 }
 
-// ═══════════════════════ Plazo: sugerir la cuota según los días ═══════════════════════
-function PlazoChips({ total, onCuota }) {
-  if (!total) return null
+// ═══════════════════════ Forma de pago + recordatorio de precios ═══════════════════════
+// El recordatorio sugiere los valores de siempre, pero todo se puede cambiar (se negocia con el cliente).
+const primerCobro = (base, frec) => {
+  const d = frec === 'diario' ? sumarDias(base, 1) : sumarDias(base, FRECUENCIAS[frec].dias)
+  return esDiaCobro(d) ? d : siguienteDiaCobro(d)
+}
+function textoPlan(plan, frec) {
+  if (!plan.length) return ''
+  if (frec === 'diario') {
+    const ult = plan[plan.length - 1]
+    return ult.valor !== plan[0].valor && plan.length > 1
+      ? `${plan.length - 1} días de ${pesos(plan[0].valor)} y el último de ${pesos(ult.valor)}`
+      : `${plan.length} días de ${pesos(plan[0].valor)}`
+  }
+  const f = FRECUENCIAS[frec]
+  const iguales = plan.filter(x => x.valor === plan[0].valor).length
+  if (iguales === plan.length) return `${plan.length} ${plan.length === 1 ? f.cada : f.cadaPl} de ${pesos(plan[0].valor)}`
+  const ult = plan[plan.length - 1]
+  return `${plan.length - 1} ${plan.length - 1 === 1 ? f.cada : f.cadaPl} de ${pesos(plan[0].valor)} y la última de ${pesos(ult.valor)}`
+}
+
+function SelectorFrecuencia({ frec, onCambio }) {
   return (
-    <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-      {[30, 33].map(d => {
-        const q = Math.ceil(total / d / 100) * 100
-        return <button key={d} type="button" onClick={() => onCuota(String(q))} style={{ height: 34, borderRadius: 10, border: 'none', background: C.moradoSuave, color: C.morado, fontWeight: 800, padding: '0 10px', cursor: 'pointer', fontSize: '.85rem' }}>{d} días · {pesos(q)}</button>
-      })}
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, background: '#fff', border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
+      {Object.entries(FRECUENCIAS).map(([k, f]) => (
+        <button key={k} type="button" onClick={() => onCambio(k)}
+          style={{ height: 44, borderRadius: 10, border: 'none', background: frec === k ? C.morado : 'transparent', color: frec === k ? '#fff' : C.texto2, fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>{f.t}</button>
+      ))}
     </div>
+  )
+}
+
+// Bloque reutilizable: forma de pago, recordatorio, cuota, # de cuotas y el plan que queda
+function PlanPago({ monto, pct, frec, setFrec, cuota, setCuota, num, setNum, inicio, setInicio, fechaBase, paso = 3 }) {
+  const m = soloNumero(monto)
+  const sug = sugerencia(m, pct)
+  const f = FRECUENCIAS[frec]
+  const s = sug[frec]
+  const plan = cronograma({ total: sug.total, cuota_diaria: soloNumero(cuota), frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const cambiar = k => {
+    setFrec(k)
+    setNum(k === 'diario' ? '' : String(sugerencia(m, pct)[k].num))
+    setInicio(primerCobro(fechaBase, k))
+    if (m) setCuota(String(sugerencia(m, pct)[k].cuota))
+  }
+  const usar = () => { setCuota(String(s.cuota)); if (frec !== 'diario') setNum(String(s.num)) }
+  const usando = m > 0 && soloNumero(cuota) === s.cuota && (frec === 'diario' || soloNumero(num) === s.num)
+  const recordatorio = frec === 'diario'
+    ? `${pesos(s.cuota)} diarios (${s.num} días)`
+    : frec === 'semanal'
+      ? `4 semanas de ${pesos(s.cuota)} y la última de ${pesos(s.ultima)}`
+      : `2 quincenas de ${pesos(s.cuota)}`
+  return (
+    <>
+      <label style={etiqueta}>{paso}. ¿Cómo va a pagar?</label>
+      <SelectorFrecuencia frec={frec} onCambio={cambiar}/>
+
+      {m > 0 && (
+        <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 14, background: C.ambarSuave, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: '1.3rem' }}>💡</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, color: C.ambar, fontSize: '.78rem', letterSpacing: '.06em' }}>RECORDATORIO · POR {pesos(m)}</div>
+            <div style={{ fontWeight: 800, color: C.texto }}>{recordatorio}</div>
+          </div>
+          {usando
+            ? <span style={{ color: C.verde, fontWeight: 900, fontSize: '.9rem' }}>✓ Usando</span>
+            : <button type="button" onClick={usar} style={{ ...btn(C.ambar), height: 38, fontSize: '.9rem', padding: '0 12px' }}>Usar</button>}
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: frec === 'diario' ? '1fr' : '1.4fr 1fr', gap: 10 }}>
+        <div>
+          <label style={etiqueta}>Cuota {f.t.toLowerCase()} (se puede negociar)</label>
+          <input inputMode="numeric" value={conPuntos(cuota)} onChange={e => setCuota(e.target.value)} style={{ ...input, fontWeight: 800, fontSize: '1.15rem' }} placeholder={m ? conPuntos(String(s.cuota)) : '0'}/>
+        </div>
+        {frec !== 'diario' && (
+          <div>
+            <label style={etiqueta}># de {f.cadaPl}</label>
+            <input inputMode="numeric" value={num} onChange={e => setNum(e.target.value.replace(/[^\d]/g, ''))} style={{ ...input, fontWeight: 800, fontSize: '1.15rem' }}/>
+          </div>
+        )}
+      </div>
+      {plan.length > 0 && (
+        <div style={{ marginTop: 8, fontWeight: 700, color: C.morado }}>
+          Queda: {textoPlan(plan, frec)} · termina {fechaCorta(plan[plan.length - 1].fecha)}
+          {frec !== 'diario' && plan.reduce((a, x) => a + x.valor, 0) < sug.total && <span style={{ color: C.rojo }}> · ¡faltan {pesos(sug.total - plan.reduce((a, x) => a + x.valor, 0))}!</span>}
+        </div>
+      )}
+      <label style={etiqueta}>Primer {frec === 'diario' ? 'día de cobro' : 'pago'}</label>
+      <input type="date" value={inicio} onChange={e => setInicio(e.target.value)} style={input}/>
+    </>
   )
 }
 
@@ -235,26 +276,28 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
   const [monto, setMonto] = useState('')
   const [pct, setPct] = useState(String(Number(prestamo.interes_pct) || 32))
   const [cuota, setCuota] = useState('')
-  const [inicio, setInicio] = useState(siguienteDiaCobro(hoy))
+  const [frec, setFrec] = useState(frecuenciaDe(prestamo))
+  const [num, setNum] = useState(frecuenciaDe(prestamo) === 'diario' ? '' : String(prestamo.num_cuotas || (frecuenciaDe(prestamo) === 'semanal' ? 5 : 2)))
+  const [inicio, setInicio] = useState(primerCobro(hoy, frecuenciaDe(prestamo)))
   const [nota, setNota] = useState('')
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
   const m = soloNumero(monto), q = soloNumero(cuota), pc = Number(pct) || 0
   const total = Math.round(m * (1 + pc / 100))
   const entrega = m - saldo
-  const dias = q ? Math.ceil(total / q) : 0
-  let fin = null
-  if (dias) { let d = esDiaCobro(inicio) ? inicio : siguienteDiaCobro(inicio); for (let i = 1; i < dias; i++) d = siguienteDiaCobro(d); fin = d }
+  const plan = cronograma({ total, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), fecha_inicio: inicio })
+  const fin = plan.length ? plan[plan.length - 1].fecha : null
 
   async function guardar(e) {
     e.preventDefault()
     setError('')
     if (!m) return setError('Escribe el valor del nuevo préstamo.')
     if (m < saldo) return setError(`El nuevo préstamo tiene que ser de al menos ${pesos(saldo)} (lo que todavía debe).`)
-    if (!q) return setError('Escribe la cuota diaria.')
+    if (!q) return setError('Escribe la cuota.')
+    if (frec !== 'diario' && plan.reduce((a, x) => a + x.valor, 0) < total) return setError(`Con esas cuotas no alcanza a pagar los ${pesos(total)}.`)
     if (!window.confirm(`Renovar a ${cliente?.nombre}:\n\nNuevo préstamo ${pesos(m)}\nSe descuenta lo que debe ${pesos(saldo)}\nLe entregas ${pesos(entrega)}\n\n¿Confirmar?`)) return
     setGuardando(true)
-    const { data, error: err } = await supabase.rpc('prest_renovar', { p_anterior: prestamo.id, p_monto: m, p_interes: pc, p_cuota: q, p_inicio: inicio, p_nota: nota.trim() || null })
+    const { data, error: err } = await supabase.rpc('prest_renovar', { p_anterior: prestamo.id, p_monto: m, p_interes: pc, p_cuota: q, p_inicio: inicio, p_nota: nota.trim() || null, p_frecuencia: frec, p_num_cuotas: frec === 'diario' ? null : soloNumero(num) })
     setGuardando(false)
     if (err) return setError(err.message?.includes('mayor') ? `El nuevo préstamo tiene que ser mayor a lo que debe.` : 'No se pudo renovar. Intenta otra vez.')
     onGuardado(data, entrega)
@@ -269,17 +312,9 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
       <form onSubmit={guardar}>
         <label style={etiqueta}>1. ¿De cuánto es el nuevo préstamo?</label>
         <input inputMode="numeric" autoFocus value={conPuntos(monto)} onChange={e => setMonto(e.target.value)} style={{ ...input, fontSize: '1.3rem', fontWeight: 800 }} placeholder="200.000"/>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div>
-            <label style={etiqueta}>Interés %</label>
-            <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={input}/>
-          </div>
-          <div>
-            <label style={etiqueta}>2. Cuota diaria</label>
-            <input inputMode="numeric" value={conPuntos(cuota)} onChange={e => setCuota(e.target.value)} style={{ ...input, fontWeight: 800 }} placeholder="8.000"/>
-          </div>
-        </div>
-        <PlazoChips total={total} onCuota={setCuota}/>
+        <label style={etiqueta}>Interés %</label>
+        <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={input}/>
+        <PlanPago monto={monto} pct={pc} frec={frec} setFrec={setFrec} cuota={cuota} setCuota={setCuota} num={num} setNum={setNum} inicio={inicio} setInicio={setInicio} fechaBase={hoy} paso={2}/>
 
         {m > 0 && (
           <div style={{ ...caja, marginTop: 14, padding: 14, display: 'grid', gap: 6 }}>
@@ -290,13 +325,10 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
             <div style={{ borderTop: `1px dashed ${C.borde}`, margin: '4px 0' }}/>
             <Fila t={`Interés (${pc}%) sobre ${pesos(m)}`} v={pesos(total - m)}/>
             <Fila t="Total a pagar (empieza de cero)" v={pesos(total)} fuerte/>
-            {q > 0 && <Fila t="Paga en" v={`${dias} días de cobro`}/>}
+            {plan.length > 0 && <Fila t="Paga" v={textoPlan(plan, frec)}/>}
             {fin && <Fila t="Termina aprox." v={fechaLarga(fin)}/>}
           </div>
         )}
-
-        <label style={etiqueta}>Primer día de cobro</label>
-        <input type="date" value={inicio} onChange={e => setInicio(e.target.value)} style={input}/>
         <label style={etiqueta}>Nota (opcional)</label>
         <input value={nota} onChange={e => setNota(e.target.value)} style={input}/>
         {error && <div style={{ marginTop: 12, color: C.rojo, fontWeight: 700 }}>{error}</div>}
@@ -334,7 +366,8 @@ const textoMedios = medios => (medios || []).filter(m => Number(m.valor) > 0).ma
 // ═══════════════════════ Registrar / editar un pago ═══════════════════════
 // Se escoge el día y la hora en que pagó (sirve para pasar pagos viejos) y cómo pagó.
 // Se puede dividir: parte en efectivo, parte en Nequi, etc.
-function VentanaPago({ prestamo, cliente, fecha, pago, onCerrar, onGuardado }) {
+function VentanaPago({ prestamo, cliente, fecha, pago, cuotaSugerida, onCerrar, onGuardado }) {
+  const cuotaBoton = Number(cuotaSugerida || prestamo.cuota_diaria)
   const inicial = () => {
     const m = Object.fromEntries(MEDIOS.map(x => [x.k, '']))
     if (pago) {
@@ -379,7 +412,7 @@ function VentanaPago({ prestamo, cliente, fecha, pago, onCerrar, onGuardado }) {
   }
   return (
     <Ventana titulo={pago ? 'Corregir pago' : 'Registrar pago'} onCerrar={onCerrar}>
-      <div style={{ color: C.texto2, fontWeight: 700 }}>{cliente?.nombre} · cuota {pesos(prestamo.cuota_diaria)}</div>
+      <div style={{ color: C.texto2, fontWeight: 700 }}>{cliente?.nombre} · cuota {FRECUENCIAS[frecuenciaDe(prestamo)].t.toLowerCase()} {pesos(cuotaBoton)}</div>
       <form onSubmit={guardar}>
         <label style={etiqueta}>1. ¿Qué día y a qué hora pagó?</label>
         <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
@@ -399,7 +432,7 @@ function VentanaPago({ prestamo, cliente, fecha, pago, onCerrar, onGuardado }) {
                 <span style={{ fontWeight: 800, color: activo ? x.color : C.texto, width: 84 }}>{x.t}</span>
                 <input inputMode="numeric" value={conPuntos(v)} onChange={e => poner(x.k, e.target.value)} placeholder="0"
                   style={{ ...input, height: 46, flex: 1, minWidth: 0, fontWeight: 800, textAlign: 'right', border: 'none', background: C.fondo }}/>
-                <button type="button" onClick={() => setMontos({ ...Object.fromEntries(MEDIOS.map(m => [m.k, ''])), [x.k]: String(prestamo.cuota_diaria) })}
+                <button type="button" onClick={() => setMontos({ ...Object.fromEntries(MEDIOS.map(m => [m.k, ''])), [x.k]: String(cuotaBoton) })}
                   style={{ height: 46, borderRadius: 12, border: 'none', background: C.moradoSuave, color: C.morado, fontWeight: 800, padding: '0 10px', cursor: 'pointer', fontSize: '.85rem', whiteSpace: 'nowrap' }}>Cuota</button>
               </div>
             )
@@ -422,13 +455,13 @@ function VentanaPago({ prestamo, cliente, fecha, pago, onCerrar, onGuardado }) {
 }
 
 // ═══════════════════════ Pago rápido: un toque = cuota en ese medio ═══════════════════════
-function PagoRapido({ prestamo, cliente, fecha, onCerrar, onGuardado, onDividir }) {
+function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onDividir }) {
   const [guardando, setGuardando] = useState(null)
   const [error, setError] = useState('')
   const esHoy = fecha === hoyCol()
   async function pagar(medio) {
     setGuardando(medio); setError('')
-    const fila = { prestamo_id: prestamo.id, fecha, hora: esHoy ? horaAhora() : null, valor: Number(prestamo.cuota_diaria), medios: [{ medio, valor: Number(prestamo.cuota_diaria) }] }
+    const fila = { prestamo_id: prestamo.id, fecha, hora: esHoy ? horaAhora() : null, valor: Number(valor), medios: [{ medio, valor: Number(valor) }] }
     const { data, error: err } = await supabase.from('prest_pagos').insert(fila).select('id').single()
     setGuardando(null)
     if (err) return setError('No se pudo guardar. Intenta otra vez.')
@@ -438,7 +471,7 @@ function PagoRapido({ prestamo, cliente, fecha, onCerrar, onGuardado, onDividir 
     <Ventana titulo={`¿Cómo pagó ${cliente?.nombre?.split(' ')[0] || ''}?`} onCerrar={onCerrar}>
       <div style={{ ...caja, padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ color: C.texto2, fontWeight: 700 }}>Cuota · {esHoy ? `hoy ${horaBonita(horaAhora())}` : fechaLarga(fecha)}</span>
-        <span style={{ fontWeight: 900, fontSize: '1.4rem', color: C.verde }}>{pesos(prestamo.cuota_diaria)}</span>
+        <span style={{ fontWeight: 900, fontSize: '1.4rem', color: C.verde }}>{pesos(valor)}</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
         {MEDIOS.map(x => (
@@ -467,8 +500,9 @@ function textoCambio(h) {
     if (JSON.stringify(a?.medios || []) !== JSON.stringify(d?.medios || [])) cambios.push(`medio: ${textoMedios(d?.medios) || '—'}`)
     return `Corrigió un pago: ${cambios.join(' · ') || 'nota'}`
   }
-  if (h.accion === 'crear') return `Préstamo de ${pesos(d?.monto)} · cuota ${pesos(d?.cuota_diaria)}`
+  if (h.accion === 'crear') return `Préstamo de ${pesos(d?.monto)} · ${FRECUENCIAS[frecuenciaDe(d)].t.toLowerCase()} ${pesos(d?.cuota_diaria)}${d?.renovacion_de ? ' (renovación)' : ''}`
   const cambios = []
+  if (a?.num_cuotas !== d?.num_cuotas) cambios.push(`cuotas ${a?.num_cuotas ?? '—'} → ${d?.num_cuotas ?? '—'}`)
   if (a?.cuota_diaria !== d?.cuota_diaria) cambios.push(`cuota ${pesos(a?.cuota_diaria)} → ${pesos(d?.cuota_diaria)}`)
   if (a?.monto !== d?.monto) cambios.push(`préstamo ${pesos(a?.monto)} → ${pesos(d?.monto)}`)
   if (a?.estado !== d?.estado) cambios.push(`estado: ${a?.estado} → ${d?.estado}`)
@@ -482,6 +516,7 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
   const [historial, setHistorial] = useState(null)
   const [editando, setEditando] = useState(false)
   const [cuota, setCuota] = useState(String(prestamo.cuota_diaria))
+  const [numEdit, setNumEdit] = useState(String(prestamo.num_cuotas || ''))
   const [nota, setNota] = useState(prestamo.nota || '')
   const [inicio, setInicio] = useState(prestamo.fecha_inicio)
   const [guardando, setGuardando] = useState(false)
@@ -494,16 +529,19 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
     return () => { vivo = false }
   }, [prestamo.id, pagos.length])
 
-  // Días de cobro: verde si con lo pagado ya alcanza ese día, rojo si no
-  const dias = diasCobroLista(prestamo.fecha_inicio, fecha)
+  // Calendario de cuotas: verde = cubierta, rojo = vencida sin cubrir, gris = todavía no toca
+  const f = FRECUENCIAS[e.frec]
   const pagadoTotal = e.pagado
+  let acumPlan = 0
+  const cuotas = e.plan.map(x => { acumPlan += x.valor; return { ...x, ok: pagadoTotal >= acumPlan, vencida: x.fecha < fecha, hoy: x.fecha === fecha } })
+  const visibles = e.frec === 'diario' ? cuotas.filter(x => x.fecha <= fecha) : cuotas
   const ordenados = [...pagos].sort((a, b) => (b.fecha + (b.hora || '') + b.created_at).localeCompare(a.fecha + (a.hora || '') + a.created_at))
   const porMedio = {}
   pagos.forEach(p => (p.medios?.length ? p.medios : [{ medio: 'efectivo', valor: p.valor }]).forEach(m => { porMedio[m.medio] = (porMedio[m.medio] || 0) + Number(m.valor) }))
 
   async function guardarCambios() {
     setGuardando(true)
-    await supabase.from('prest_prestamos').update({ cuota_diaria: soloNumero(cuota) || prestamo.cuota_diaria, nota: nota.trim() || null, fecha_inicio: inicio || prestamo.fecha_inicio }).eq('id', prestamo.id)
+    await supabase.from('prest_prestamos').update({ cuota_diaria: soloNumero(cuota) || prestamo.cuota_diaria, num_cuotas: frecuenciaDe(prestamo) === 'diario' ? null : (soloNumero(numEdit) || prestamo.num_cuotas), nota: nota.trim() || null, fecha_inicio: inicio || prestamo.fecha_inicio }).eq('id', prestamo.id)
     setGuardando(false); setEditando(false); onCambio()
   }
   async function borrarPago(p) {
@@ -530,7 +568,8 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
         <Fila t="Prestado" v={`${pesos(prestamo.monto)} · ${fechaCorta(prestamo.fecha_prestamo)}`}/>
         <Fila t={`Interés (${Number(prestamo.interes_pct)}%)`} v={pesos(e.interes)}/>
         <Fila t="Total a pagar" v={pesos(e.total)}/>
-        <Fila t="Cuota diaria" v={pesos(e.cuota)}/>
+        <Fila t="Forma de pago" v={`${FRECUENCIAS[e.frec].t} · ${textoPlan(e.plan, e.frec)}`}/>
+        {e.proxima && e.frec !== 'diario' && <Fila t="Próximo pago" v={`${pesos(e.proxima.valor)} · ${fechaCorta(e.proxima.fecha)}`} color={C.morado}/>}
         <Fila t="Ya pagó" v={pesos(e.pagado)} color={C.verde}/>
         <Fila t="Le falta" v={pesos(e.saldo)} fuerte color={e.saldo ? C.morado : C.verde}/>
         {e.fin && <Fila t="Termina aprox." v={fechaLarga(e.fin)}/>}
@@ -574,13 +613,17 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
         ))}
       </div>
 
-      <h3 style={{ margin: '20px 0 8px', color: C.texto }}>Días de cobro</h3>
-      <div style={{ color: C.muted, fontSize: '.85rem', marginBottom: 8 }}>Verde: ese día quedó cubierto · Rojo: no alcanzó. (No cuentan domingos ni festivos.)</div>
+      <h3 style={{ margin: '20px 0 8px', color: C.texto }}>{e.frec === 'diario' ? 'Días de cobro' : `Cuotas ${f.t.toLowerCase()}es`}</h3>
+      <div style={{ color: C.muted, fontSize: '.85rem', marginBottom: 8 }}>Verde: cubierta · Rojo: vencida sin pagar{e.frec !== 'diario' ? ' · Gris: todavía no toca' : ''}. (Domingos y festivos no cuentan.)</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {dias.length === 0 && <span style={{ color: C.muted }}>Todavía no empieza a cobrar ({fechaLarga(prestamo.fecha_inicio)}).</span>}
-        {dias.map((d, i) => {
-          const ok = pagadoTotal >= Math.min(e.total, e.cuota * (i + 1))
-          return <span key={d} style={{ padding: '6px 9px', borderRadius: 10, fontSize: '.85rem', fontWeight: 800, background: ok ? C.verdeSuave : C.rojoSuave, color: ok ? C.verde : C.rojo }}>{fechaCorta(d)}</span>
+        {visibles.length === 0 && <span style={{ color: C.muted }}>Todavía no empieza a cobrar ({fechaLarga(prestamo.fecha_inicio)}).</span>}
+        {visibles.map(x => {
+          const col = x.ok ? [C.verdeSuave, C.verde] : (x.vencida || (e.frec === 'diario' && x.hoy)) ? [C.rojoSuave, C.rojo] : x.hoy ? [C.ambarSuave, C.ambar] : ['#eeeeee', C.texto2]
+          return (
+            <span key={x.n} style={{ padding: '6px 9px', borderRadius: 10, fontSize: '.85rem', fontWeight: 800, background: col[0], color: col[1] }}>
+              {e.frec === 'diario' ? fechaCorta(x.fecha) : `${x.n}ª · ${fechaCorta(x.fecha)} · ${pesos(x.valor)}`}
+            </span>
+          )
         })}
       </div>
 
@@ -592,9 +635,13 @@ function Detalle({ prestamo, cliente, pagos, fecha, onCerrar, onPago, onCambio, 
         </div>
       ) : (
         <div style={{ ...caja, padding: 14 }}>
-          <label style={{ ...etiqueta, marginTop: 0 }}>Cuota diaria</label>
+          <label style={{ ...etiqueta, marginTop: 0 }}>Cuota {FRECUENCIAS[frecuenciaDe(prestamo)].t.toLowerCase()}</label>
           <input inputMode="numeric" value={conPuntos(cuota)} onChange={ev => setCuota(ev.target.value)} style={input}/>
-          <label style={etiqueta}>Primer día de cobro</label>
+          {frecuenciaDe(prestamo) !== 'diario' && (<>
+            <label style={etiqueta}># de {FRECUENCIAS[frecuenciaDe(prestamo)].cadaPl}</label>
+            <input inputMode="numeric" value={numEdit} onChange={ev => setNumEdit(ev.target.value.replace(/[^\d]/g, ''))} style={input}/>
+          </>)}
+          <label style={etiqueta}>Primer día de cobro / primer pago</label>
           <input type="date" value={inicio} onChange={ev => setInicio(ev.target.value)} style={input}/>
           <label style={etiqueta}>Nota</label>
           <input value={nota} onChange={ev => setNota(ev.target.value)} style={input}/>
@@ -631,14 +678,121 @@ function Barra({ pagado, total }) {
 function Chip({ tipo, e }) {
   const s = ESTADOS[tipo]
   let txt = s.txt
-  if (tipo === 'atrasado') txt = `Debe ${e.diasAtraso} ${e.diasAtraso === 1 ? 'día' : 'días'} · ${pesos(e.atraso)}`
-  if (tipo === 'pendiente') txt = `Falta la cuota de hoy · ${pesos(e.faltaHoy)}`
+  const fq = FRECUENCIAS[e.frec || 'diario']
+  if (tipo === 'atrasado') txt = `Debe ${e.cuotasAtraso} ${e.cuotasAtraso === 1 ? fq.cada : fq.cadaPl} · ${pesos(e.atraso)}`
+  if (tipo === 'pendiente' && e.frec !== 'diario') txt = `Hoy le toca pagar · ${pesos(e.faltaHoy)}`
+  if (tipo === 'aldia' && e.frec !== 'diario' && e.proxima && !e.adelanto) txt = `Al día · próximo ${fechaCorta(e.proxima.fecha)} ${pesos(e.proxima.valor)}`
+  if (tipo === 'pendiente' && e.frec === 'diario') txt = `Falta la cuota de hoy · ${pesos(e.faltaHoy)}`
   if (tipo === 'aldia' && e.adelanto > 0) txt = `Al día · adelantado ${pesos(e.adelanto)}`
   return <span style={{ display: 'inline-block', padding: '6px 12px', borderRadius: 999, background: s.fondo, color: s.color, fontWeight: 900, fontSize: '.92rem' }}>{txt}</span>
 }
 
+// ═══════════════════════ Ejercicio (calculadora para el cliente: NO guarda nada) ═══════════════════════
+function CajaPlan({ titulo, color, children }) {
+  return (
+    <div style={{ ...caja, padding: '14px 16px', borderLeft: `6px solid ${color}` }}>
+      <div style={{ fontWeight: 900, color, fontSize: '.85rem', letterSpacing: '.08em' }}>{titulo}</div>
+      {children}
+    </div>
+  )
+}
+const MONTOS_COMUNES = [50000, 100000, 150000, 200000, 250000, 300000, 400000, 500000, 600000]
+function Ejercicio({ onCerrar }) {
+  const [monto, setMonto] = useState('100000')
+  const [pct, setPct] = useState('32')
+  const [verTabla, setVerTabla] = useState(false)
+  const [aviso, setAviso] = useState('')
+  const m = soloNumero(monto)
+  const s = sugerencia(m, pct)
+  const finDiario = m ? fechaFinEstimada(siguienteDiaCobro(hoyCol()), s.diario.num) : null
+
+  const texto = [
+    `Préstamo de ${pesos(m)}`,
+    `Total a pagar: ${pesos(s.total)}`,
+    '',
+    `• Diario: ${pesos(s.diario.cuota)} (${s.diario.num} días, de lunes a sábado)`,
+    `• Semanal: 4 semanas de ${pesos(s.semanal.cuota)} y la última de ${pesos(s.semanal.ultima)}`,
+    `• Quincenal: 2 quincenas de ${pesos(s.quincenal.cuota)}`,
+  ].join('\n')
+  async function compartir() {
+    try {
+      if (navigator.share) { await navigator.share({ text: texto }); return }
+      await navigator.clipboard.writeText(texto)
+      setAviso('Copiado. Pégalo en WhatsApp.')
+    } catch { /* canceló */ }
+  }
+  return (
+    <Ventana titulo="🧮 Ejercicio" onCerrar={onCerrar}>
+      <div style={{ padding: '8px 12px', borderRadius: 12, background: C.moradoSuave, color: C.morado, fontWeight: 700, fontSize: '.9rem' }}>Es solo para explicarle al cliente. No se guarda ni suma nada.</div>
+      <label style={etiqueta}>¿Cuánto quiere prestar?</label>
+      <input inputMode="numeric" value={conPuntos(monto)} onChange={e => setMonto(e.target.value)} style={{ ...input, fontSize: '1.5rem', fontWeight: 900 }}/>
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginTop: 8, paddingBottom: 4 }}>
+        {MONTOS_COMUNES.map(v => (
+          <button key={v} type="button" onClick={() => setMonto(String(v))}
+            style={{ flexShrink: 0, height: 38, padding: '0 12px', borderRadius: 999, border: `1.5px solid ${m === v ? C.morado : C.borde}`, background: m === v ? C.morado : '#fff', color: m === v ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{v / 1000}k</button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+        <span style={{ color: C.texto2, fontWeight: 700 }}>Interés %</span>
+        <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={{ ...input, width: 90, height: 44 }}/>
+      </div>
+
+      {m > 0 && (
+        <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+          <div style={{ ...caja, padding: '14px 16px', display: 'grid', gap: 6 }}>
+            <Fila t="Le presto" v={pesos(m)}/>
+            <Fila t={`Interés (${Number(pct) || 0}%)`} v={pesos(s.interes)}/>
+            <Fila t="Total a pagar" v={pesos(s.total)} fuerte color={C.morado}/>
+          </div>
+          <CajaPlan titulo="DIARIO" color={C.verde}>
+            <div style={{ fontWeight: 900, fontSize: '1.6rem', color: C.texto }}>{pesos(s.diario.cuota)} <span style={{ fontSize: '1rem', color: C.texto2 }}>cada día</span></div>
+            <div style={{ color: C.texto2 }}>{s.diario.num} días de cobro (lunes a sábado, sin festivos){finDiario ? ` · si empieza mañana termina el ${fechaCorta(finDiario)}` : ''}</div>
+          </CajaPlan>
+          <CajaPlan titulo="SEMANAL · 5 SEMANAS" color={C.morado2}>
+            <div style={{ fontWeight: 900, fontSize: '1.3rem', color: C.texto }}>4 semanas de {pesos(s.semanal.cuota)}</div>
+            <div style={{ fontWeight: 900, fontSize: '1.3rem', color: C.texto }}>+ la última de {pesos(s.semanal.ultima)}</div>
+          </CajaPlan>
+          <CajaPlan titulo="QUINCENAL · 2 QUINCENAS" color={C.ambar}>
+            <div style={{ fontWeight: 900, fontSize: '1.3rem', color: C.texto }}>2 quincenas de {pesos(s.quincenal.cuota)}</div>
+            {s.quincenal.ultima !== s.quincenal.cuota && <div style={{ color: C.texto2 }}>(la segunda de {pesos(s.quincenal.ultima)})</div>}
+          </CajaPlan>
+          <button type="button" onClick={compartir} style={{ ...btn(C.morado), width: '100%' }}>Enviar esta cuenta al cliente</button>
+          {aviso && <div style={{ color: C.verde, fontWeight: 800, textAlign: 'center' }}>{aviso}</div>}
+        </div>
+      )}
+
+      <button type="button" onClick={() => setVerTabla(v => !v)} style={{ ...btn('#fff', C.morado), width: '100%', marginTop: 14, border: `1.5px solid ${C.borde}` }}>{verTabla ? 'Ocultar' : 'Ver'} tabla de precios</button>
+      {verTabla && (
+        <div style={{ ...caja, marginTop: 10, overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '.88rem' }}>
+            <thead>
+              <tr style={{ background: C.moradoSuave, color: C.morado }}>
+                {['Presta', 'Diario', 'Semanal (4 + última)', 'Quincenal'].map(t => <th key={t} style={{ padding: '8px 6px', textAlign: 'left' }}>{t}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {MONTOS_COMUNES.map(v => {
+                const x = sugerencia(v, pct)
+                return (
+                  <tr key={v} onClick={() => setMonto(String(v))} style={{ borderTop: `1px solid ${C.borde}`, cursor: 'pointer', background: v === m ? C.verdeSuave : 'transparent' }}>
+                    <td style={{ padding: '8px 6px', fontWeight: 900 }}>{pesos(v)}</td>
+                    <td style={{ padding: '8px 6px' }}>{pesos(x.diario.cuota)}</td>
+                    <td style={{ padding: '8px 6px' }}>{pesos(x.semanal.cuota)} · {pesos(x.semanal.ultima)}</td>
+                    <td style={{ padding: '8px 6px' }}>{pesos(x.quincenal.cuota)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Ventana>
+  )
+}
+
 // ═══════════════════════ Página ═══════════════════════
 export default function PrestamosPage() {
+  const navigate = useNavigate()
   const [sesion, setSesion] = useState(undefined) // undefined = cargando
   const [acceso, setAcceso] = useState(null)
   const [clientes, setClientes] = useState([])
@@ -653,6 +807,7 @@ export default function PrestamosPage() {
   const [pagoAbierto, setPagoAbierto] = useState(null) // { prestamoId, pago? }
   const [rapidoId, setRapidoId] = useState(null)
   const [renovarId, setRenovarId] = useState(null)
+  const [verEjercicio, setVerEjercicio] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
 
   useEffect(() => {
@@ -739,7 +894,7 @@ export default function PrestamosPage() {
   }
 
   if (sesion === undefined) return <div style={{ minHeight: '100vh', background: C.fondo }}/>
-  if (!sesion) return <Entrar onListo={() => {}}/>
+  if (!sesion) return <Navigate to="/jugador/login" replace/>
   if (tieneAcceso === null) return <div style={{ minHeight: '100vh', background: C.fondo, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.muted }}>Cargando…</div>
   if (tieneAcceso === false) {
     return (
@@ -747,7 +902,7 @@ export default function PrestamosPage() {
         <div style={{ ...caja, maxWidth: 400, padding: 24, textAlign: 'center' }}>
           <h2 style={{ marginTop: 0, color: C.texto }}>Esta cuenta no tiene acceso</h2>
           <div style={{ color: C.texto2 }}>{sesion.user?.email}</div>
-          <button type="button" onClick={() => supabase.auth.signOut()} style={{ ...btn(C.morado), width: '100%', marginTop: 18 }}>Entrar con otra cuenta</button>
+          <button type="button" onClick={() => navigate('/jugador')} style={{ ...btn(C.morado), width: '100%', marginTop: 18 }}>Volver al inicio</button>
         </div>
       </div>
     )
@@ -768,7 +923,8 @@ export default function PrestamosPage() {
             <div style={{ fontWeight: 900, fontSize: '1.35rem' }}>Préstamos</div>
             <div style={{ color: C.muted, fontSize: '.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sesion.user?.email}</div>
           </div>
-          <button type="button" onClick={() => supabase.auth.signOut()} style={{ ...btn('#fff', C.texto2), height: 42, border: `1px solid ${C.borde}`, fontSize: '.9rem' }}>Salir</button>
+          <button type="button" onClick={() => setVerEjercicio(true)} style={{ ...btn(C.ambarSuave, C.ambar), height: 42, fontSize: '.95rem', padding: '0 12px' }}>🧮 Ejercicio</button>
+          <button type="button" onClick={() => navigate('/jugador')} style={{ ...btn('#fff', C.texto2), height: 42, border: `1px solid ${C.borde}`, fontSize: '.9rem', padding: '0 12px' }}>← Inicio</button>
         </div>
 
         {/* Día de la planilla */}
@@ -832,7 +988,7 @@ export default function PrestamosPage() {
                   <Dato t="Prestó" v={pesos(p.monto)}/>
                   <Dato t={`Interés ${Number(p.interes_pct)}%`} v={pesos(e.interes)}/>
                   <Dato t="Total" v={pesos(e.total)}/>
-                  <Dato t="Cuota" v={pesos(e.cuota)}/>
+                  <Dato t={FRECUENCIAS[e.frec].t} v={pesos(e.cuota)}/>
                 </div>
                 <Barra pagado={e.pagado} total={e.total}/>
               </button>
@@ -841,7 +997,7 @@ export default function PrestamosPage() {
                   {e.pagadoDia > 0 ? (
                     <div style={{ flex: 1, height: 48, borderRadius: 14, background: C.verdeSuave, color: C.verde, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓ Pagó {pesos(e.pagadoDia)}</div>
                   ) : (
-                    <button type="button" disabled={fecha < p.fecha_inicio || fecha > hoyCol()} onClick={() => setRapidoId(p.id)} style={{ ...btn(C.verde), flex: 1, height: 48, opacity: fecha < p.fecha_inicio || fecha > hoyCol() ? .5 : 1 }}>{`Pagó ${pesos(p.cuota_diaria)}`}</button>
+                    <button type="button" disabled={(fecha < p.fecha_inicio && frecuenciaDe(p) === 'diario') || fecha > hoyCol()} onClick={() => setRapidoId(p.id)} style={{ ...btn(C.verde), flex: 1, height: 48, opacity: fecha < p.fecha_inicio || fecha > hoyCol() ? .5 : 1 }}>{`Pagó ${pesos(e.proxima?.valor || p.cuota_diaria)}`}</button>
                   )}
                   <button type="button" onClick={() => setPagoAbierto({ prestamoId: p.id })} style={{ ...btn(C.moradoSuave, C.morado), height: 48, fontSize: '.95rem' }}>Otro valor</button>
                 </div>
@@ -858,10 +1014,11 @@ export default function PrestamosPage() {
 
       {rapidoId && prestamos.find(p => p.id === rapidoId) && (() => {
         const pr = prestamos.find(p => p.id === rapidoId)
+        const valorRapido = estadoPrestamo(pr, pagosDe[pr.id] || [], fecha).proxima?.valor || Number(pr.cuota_diaria)
         return (
-          <PagoRapido prestamo={pr} cliente={porCliente[pr.cliente_id]} fecha={fecha} onCerrar={() => setRapidoId(null)}
+          <PagoRapido prestamo={pr} cliente={porCliente[pr.cliente_id]} fecha={fecha} valor={valorRapido} onCerrar={() => setRapidoId(null)}
             onDividir={() => { setRapidoId(null); setPagoAbierto({ prestamoId: pr.id }) }}
-            onGuardado={(id, medio) => { setRapidoId(null); setDeshacer({ id, texto: `${porCliente[pr.cliente_id]?.nombre?.split(' ')[0] || 'Pago'}: ${pesos(pr.cuota_diaria)} en ${MEDIO_TXT[medio]}` }); cargar() }}/>
+            onGuardado={(id, medio) => { setRapidoId(null); setDeshacer({ id, texto: `${porCliente[pr.cliente_id]?.nombre?.split(' ')[0] || 'Pago'}: ${pesos(valorRapido)} en ${MEDIO_TXT[medio]}` }); cargar() }}/>
         )
       })()}
 
@@ -874,6 +1031,7 @@ export default function PrestamosPage() {
         </div>
       )}
 
+      {verEjercicio && <Ejercicio onCerrar={() => setVerEjercicio(false)}/>}
       {verNuevo && <NuevoPrestamo clientes={clientes} deudaDe={deudaDe} onCerrar={() => setVerNuevo(false)} onGuardado={() => { setVerNuevo(false); cargar() }}
         onRenovar={id => { setVerNuevo(false); setRenovarId(id) }}/>}
       {renovarId && prestamos.find(p => p.id === renovarId) && (() => {
@@ -897,6 +1055,7 @@ export default function PrestamosPage() {
       )}
       {prestamoPago && (
         <VentanaPago prestamo={prestamoPago} cliente={porCliente[prestamoPago.cliente_id]} fecha={fecha} pago={pagoAbierto.pago}
+          cuotaSugerida={estadoPrestamo(prestamoPago, pagosDe[prestamoPago.id] || [], fecha).proxima?.valor}
           onCerrar={() => setPagoAbierto(null)} onGuardado={() => { setPagoAbierto(null); cargar() }}/>
       )}
     </div>

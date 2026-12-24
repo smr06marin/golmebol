@@ -581,7 +581,7 @@ export default function App() {
           <Route path="/reservar/:escenarioId" element={<ReservarEscenarioPage/>}/>
           {/* Web pública del Complejo Deportivo El Gol (reservas, horarios y flyer para redes) */}
           <Route path="/elgol" element={<EscenarioWebPage escenarioId="9ef33892-9997-4830-94fc-49f2d246dd75" slugWeb="elgol" logoUrl="/escenarios/elgol-logo.webp"/>}/>
-          <Route path="/lorena" element={<PrestamosPage/>}/>
+          <Route path="/lorena" element={<Navigate to="/jugador/prestamos" replace/>}/>
           <Route path="/pedir/:escenarioId" element={<PedirEscenarioPage/>}/>
 
           {/* Equipo detalle — accesible por admin Y jugador */}
@@ -595,6 +595,7 @@ export default function App() {
           <Route path="/jugador/apuestas"   element={PREDIX_ACTIVO ? <PlayerRoute><PlayerApuestasPage/></PlayerRoute> : <Navigate to="/jugador" replace/>}/>
           <Route path="/jugador/historial"  element={<PlayerRoute><PlayerHistorialPage/></PlayerRoute>}/>
           <Route path="/jugador/noticias"   element={<PlayerRoute><PlayerNoticiasPage/></PlayerRoute>}/>
+          <Route path="/jugador/prestamos"  element={<PlayerRoute><PrestamosPage/></PlayerRoute>}/>
 
           {/* Portal árbitros */}
           <Route path="/arbitro"             element={<ArbitroRoute><ArbitroHomePage/></ArbitroRoute>}/>
