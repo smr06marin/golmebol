@@ -36,6 +36,15 @@ const input = { width: '100%', height: 52, borderRadius: 14, border: `1.5px soli
 const etiqueta = { display: 'block', fontWeight: 800, fontSize: '.92rem', color: C.texto2, margin: '14px 0 6px' }
 const btn = (fondo, color = '#fff') => ({ height: 52, borderRadius: 14, border: 'none', background: fondo, color, fontWeight: 800, fontSize: '1.05rem', cursor: 'pointer', padding: '0 18px' })
 
+// Error de guardado entendible: si falta correr la actualización en Supabase, lo dice
+function msgGuardado(err, base) {
+  const m = String(err?.message || '')
+  if (/column .* does not exist|could not find .* column|schema cache/i.test(m)) return `${base}: falta correr la última versión de migracion_prestamos_lorena.sql en Supabase.`
+  if (/violates check constraint/i.test(m)) return `${base}: falta correr la última versión de migracion_prestamos_lorena.sql en Supabase (o hay un valor no permitido).`
+  if (/permission|policy|row-level/i.test(m)) return `${base}: esta cuenta no tiene permiso.`
+  return `${base}. ${m ? '(' + m + ')' : 'Intenta otra vez.'}`
+}
+
 // ═══════════════════════ Ventana (modal) sencilla ═══════════════════════
 function Ventana({ titulo, onCerrar, children }) {
   useEffect(() => {
@@ -93,14 +102,14 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
     let clienteId = existente?.id
     if (!clienteId) {
       const { data, error: err } = await supabase.from('prest_clientes').insert({ nombre: nombre.trim(), telefono: telefono.trim() || null }).select('id').single()
-      if (err) { setGuardando(false); return setError('No se pudo guardar el cliente. Intenta otra vez.') }
+      if (err) { setGuardando(false); return setError(msgGuardado(err, 'No se pudo guardar el cliente')) }
       clienteId = data.id
     }
     const { data: nuevo, error: err2 } = await supabase.from('prest_prestamos').insert({
       cliente_id: clienteId, monto: m, interes_pct: pc, cuota_diaria: q, frecuencia: frec, num_cuotas: frec === 'diario' ? null : soloNumero(num), dia_cobro: usaDiaFijo(frec) ? diaCobro : null,
       fecha_prestamo: fechaP, fecha_inicio: inicio, nota: nota.trim() || null,
     }).select('id').single()
-    if (err2) { setGuardando(false); return setError('No se pudo guardar el préstamo. Intenta otra vez.') }
+    if (err2) { setGuardando(false); return setError(msgGuardado(err2, 'No se pudo guardar el préstamo')) }
     // Cliente antiguo: lo que ya había pagado antes de pasarlo a la app queda como un solo pago de ayer
     const previo = soloNumero(yaPago)
     if (antiguo && previo > 0 && nuevo?.id) {
@@ -324,7 +333,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
     setGuardando(true)
     const { data, error: err } = await supabase.rpc('prest_renovar', { p_anterior: prestamo.id, p_monto: m, p_interes: pc, p_cuota: q, p_inicio: inicio, p_nota: nota.trim() || null, p_frecuencia: frec, p_num_cuotas: frec === 'diario' ? null : soloNumero(num), p_dia_cobro: usaDiaFijo(frec) ? diaCobro : null })
     setGuardando(false)
-    if (err) return setError(err.message?.includes('mayor') ? `El nuevo préstamo tiene que ser mayor a lo que debe.` : 'No se pudo renovar. Intenta otra vez.')
+    if (err) return setError(err.message?.includes('mayor') ? `El nuevo préstamo tiene que ser mayor a lo que debe.` : msgGuardado(err, 'No se pudo renovar'))
     onGuardado(data, entrega)
   }
 
@@ -738,6 +747,7 @@ function Ejercicio({ onCerrar }) {
   const [monto, setMonto] = useState('100000')
   const [pct, setPct] = useState('32')
   const [verTabla, setVerTabla] = useState(false)
+  const [verAjuste, setVerAjuste] = useState(false) // el % queda escondido: el cliente puede estar viendo la pantalla
   const [aviso, setAviso] = useState('')
   const m = soloNumero(monto)
   const s = sugerencia(m, pct)
@@ -770,16 +780,21 @@ function Ejercicio({ onCerrar }) {
             style={{ flexShrink: 0, height: 38, padding: '0 12px', borderRadius: 999, border: `1.5px solid ${m === v ? C.morado : C.borde}`, background: m === v ? C.morado : '#fff', color: m === v ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{v / 1000}k</button>
         ))}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
-        <span style={{ color: C.texto2, fontWeight: 700 }}>Interés %</span>
-        <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={{ ...input, width: 90, height: 44 }}/>
-      </div>
+      {verAjuste ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <span style={{ color: C.texto2, fontWeight: 700 }}>Interés %</span>
+          <input inputMode="decimal" value={pct} onChange={e => setPct(e.target.value.replace(/[^\d.]/g, ''))} style={{ ...input, width: 90, height: 44 }}/>
+          <button type="button" onClick={() => setVerAjuste(false)} style={{ ...btn('transparent', C.texto2), height: 44, fontSize: '.9rem' }}>Ocultar</button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setVerAjuste(true)} style={{ ...btn('transparent', C.muted), height: 32, fontSize: '.82rem', padding: 0, marginTop: 6 }}>⚙️ Ajustar</button>
+      )}
 
       {m > 0 && (
         <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
           <div style={{ ...caja, padding: '14px 16px', display: 'grid', gap: 6 }}>
             <Fila t="Le presto" v={pesos(m)}/>
-            <Fila t={`Interés (${Number(pct) || 0}%)`} v={pesos(s.interes)}/>
+            <Fila t="Interés" v={pesos(s.interes)}/>
             <Fila t="Total a pagar" v={pesos(s.total)} fuerte color={C.morado}/>
           </div>
           <CajaPlan titulo="DIARIO" color={C.verde}>
@@ -926,7 +941,7 @@ function VentanaCobro({ items, fecha, cobros, onCerrar, onCambio }) {
 }
 
 // ═══════════════════════ Interés por retraso (mora) ═══════════════════════
-// Si ya venció y todavía debe: 4 % diario (días de cobro) sobre lo que debe. Se suma solo al aprobarlo.
+// Si ya venció y todavía debe: 2 % diario (días de cobro) sobre lo que debe. Se suma solo al aprobarlo.
 function AvisoMora({ mora, onAplicar }) {
   if (!mora) return null
   return (
@@ -1284,7 +1299,7 @@ function VentanaEditar({ prestamo, cliente, pagos, clientes, onCerrar, onGuardad
       num_cuotas: nuevo.num_cuotas, dia_cobro: nuevo.dia_cobro, fecha_prestamo: nuevo.fecha_prestamo, fecha_inicio: nuevo.fecha_inicio, nota: nuevo.nota,
     }).eq('id', prestamo.id)
     setGuardando(false)
-    if (e2) return setError('No se pudo guardar el préstamo. Intenta otra vez.')
+    if (e2) return setError(msgGuardado(e2, 'No se pudo guardar el préstamo'))
     onGuardado()
   }
 

@@ -226,7 +226,7 @@ export function estadoPrestamo(p, pagos, fecha) {
 // ── Interés por retraso (mora) ──
 // Cuando ya pasó la fecha en que debía terminar de pagar y todavía debe, cada día de cobro de retraso
 // (sin domingos ni festivos) suma un % sobre lo que debe. La app lo calcula y la persona lo aprueba.
-export const MORA_PCT_DIARIO = 4
+export const MORA_PCT_DIARIO = 2
 export function moraPendiente(p, pagos, hoy, pct = MORA_PCT_DIARIO) {
   const e = estadoPrestamo(p, pagos, hoy)
   if (!e.vence || hoy <= e.vence || e.saldo <= 0 || p.estado === 'anulado') return null

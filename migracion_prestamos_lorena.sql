@@ -298,7 +298,7 @@ create trigger prest_hist_cobros after insert on public.prest_cobros
 -- ═══════════════════════════════════════════════════════════════════════════
 -- INTERÉS POR RETRASO (MORA)
 -- Si ya pasó la fecha en que debía terminar de pagar y todavía debe, la app calcula
--- 4 % diario (días de cobro: sin domingos ni festivos) sobre lo que debe.
+-- 2 % diario (días de cobro: sin domingos ni festivos) sobre lo que debe.
 -- Solo se suma cuando la persona lo aprueba ("Aplicar"); queda aquí y en el historial.
 -- ═══════════════════════════════════════════════════════════════════════════
 create table if not exists public.prest_recargos (
