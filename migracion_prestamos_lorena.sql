@@ -181,3 +181,50 @@ create policy prest_historial_admin on public.prest_historial for select to auth
 -- QUITAR ACCESO:
 --   delete from public.prest_admins where email = 'correo@ejemplo.com';
 -- ═══════════════════════════════════════════════════════════════════════════
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- RENOVACIÓN
+-- El cliente todavía debe (ej. 80.000) y pide un préstamo nuevo (ej. 200.000):
+--   · Del nuevo préstamo se descuenta lo que debe → el préstamo viejo queda PAGADO
+--     (con un pago marcado "renovación", que no cuenta como plata recibida).
+--   · Se le entrega el resto (200.000 − 80.000 = 120.000).
+--   · El préstamo nuevo cobra su interés sobre los 200.000 y los días empiezan otra vez desde cero.
+-- Todo pasa junto en una sola operación: o se hace completo o no se hace nada.
+-- ═══════════════════════════════════════════════════════════════════════════
+alter table public.prest_prestamos add column if not exists renovacion_de uuid references public.prest_prestamos(id) on delete restrict;
+alter table public.prest_prestamos add column if not exists entregado numeric(14,0);
+
+create or replace function public.prest_renovar(
+  p_anterior uuid, p_monto numeric, p_interes numeric, p_cuota numeric, p_inicio date, p_nota text default null
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  ant    prest_prestamos%rowtype;
+  pagado numeric;
+  saldo  numeric;
+  nuevo  uuid;
+  hoy    date := (now() at time zone 'America/Bogota')::date;
+  ahora  time := (now() at time zone 'America/Bogota')::time(0);
+begin
+  if not prest_es_admin() then raise exception 'sin permiso'; end if;
+  if coalesce(p_monto, 0) <= 0 or coalesce(p_cuota, 0) <= 0 then raise exception 'valores invalidos'; end if;
+  select * into ant from prest_prestamos where id = p_anterior for update;
+  if not found or ant.estado = 'anulado' then raise exception 'prestamo no encontrado'; end if;
+  select coalesce(sum(valor), 0) into pagado from prest_pagos where prestamo_id = p_anterior;
+  saldo := greatest(0, ant.total - pagado);
+  if saldo > p_monto then raise exception 'El nuevo prestamo debe ser mayor a lo que todavia debe (%)', saldo; end if;
+
+  insert into prest_prestamos (cliente_id, monto, interes_pct, cuota_diaria, fecha_prestamo, fecha_inicio, nota, renovacion_de, entregado)
+  values (ant.cliente_id, p_monto, coalesce(p_interes, 32), p_cuota, hoy, coalesce(p_inicio, hoy + 1), p_nota, ant.id, p_monto - saldo)
+  returning id into nuevo;
+
+  if saldo > 0 then
+    insert into prest_pagos (prestamo_id, fecha, hora, valor, medios, nota)
+    values (ant.id, hoy, ahora, saldo,
+            jsonb_build_array(jsonb_build_object('medio', 'renovacion', 'valor', saldo)),
+            'Renovación: se descontó del nuevo préstamo');
+  end if;
+  return nuevo;
+end $$;
+revoke all on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text) from public, anon;
+grant execute on function public.prest_renovar(uuid, numeric, numeric, numeric, date, text) to authenticated;
+

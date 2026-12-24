@@ -76,7 +76,9 @@ export function estadoPrestamo(p, pagos, fecha) {
   const cuota = Number(p.cuota_diaria) || 1
   const hasta = pagos.filter(x => x.fecha <= fecha)
   const pagado = hasta.reduce((s, x) => s + Number(x.valor), 0)
-  const pagadoDia = hasta.filter(x => x.fecha === fecha).reduce((s, x) => s + Number(x.valor), 0)
+  // Lo cobrado ese día no cuenta lo que se descontó por una renovación (esa plata no entró)
+  const sinRenovacion = x => Number(x.valor) - (x.medios || []).filter(m => m.medio === 'renovacion').reduce((s, m) => s + Number(m.valor), 0)
+  const pagadoDia = hasta.filter(x => x.fecha === fecha).reduce((s, x) => s + sinRenovacion(x), 0)
   const saldo = Math.max(0, total - pagado)
   const ayer = sumarDias(fecha, -1)
   const diasHastaAyer = contarDiasCobro(p.fecha_inicio, ayer)
