@@ -101,6 +101,7 @@ const EscenarioActividadPage      = lazy(() => import('./pages/EscenarioActivida
 const EscenarioConfigPage         = lazy(() => import('./pages/EscenarioConfigPage'))
 const ReservarEscenarioPage       = lazy(() => import('./pages/ReservarEscenarioPage'))
 const EscenarioWebPage           = lazy(() => import('./pages/EscenarioWebPage'))
+const PrestamosPage             = lazy(() => import('./pages/PrestamosPage'))
 const EscenariosPublicoPage       = lazy(() => import('./pages/EscenariosPublicoPage'))
 const PedirEscenarioPage          = lazy(() => import('./pages/PedirEscenarioPage'))
 
@@ -580,6 +581,7 @@ export default function App() {
           <Route path="/reservar/:escenarioId" element={<ReservarEscenarioPage/>}/>
           {/* Web pública del Complejo Deportivo El Gol (reservas, horarios y flyer para redes) */}
           <Route path="/elgol" element={<EscenarioWebPage escenarioId="9ef33892-9997-4830-94fc-49f2d246dd75" slugWeb="elgol" logoUrl="/escenarios/elgol-logo.webp"/>}/>
+          <Route path="/lorena" element={<PrestamosPage/>}/>
           <Route path="/pedir/:escenarioId" element={<PedirEscenarioPage/>}/>
 
           {/* Equipo detalle — accesible por admin Y jugador */}

@@ -1,0 +1,179 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+-- PRÉSTAMOS (golmebol.com/lorena)
+-- Cuaderno digital de préstamos: clientes, préstamos, pagos diarios e historial.
+--
+-- · Interés: por cada 100.000 prestados se pagan 32.000 (32 %). Se puede cambiar por préstamo.
+-- · Total a pagar = préstamo + interés. El saldo baja solo con cada pago.
+-- · NADIE sin correo y contraseña puede ver ni cambiar nada (ni siquiera la lista).
+--   Solo entran los correos que estén en la tabla prest_admins.
+-- · Todo cambio (crear, editar o borrar un pago o un préstamo) queda en prest_historial,
+--   con quién lo hizo y cómo estaba antes.
+-- · Nada se borra en cascada: un préstamo con pagos no se puede borrar, solo "anular".
+--
+-- Se puede correr varias veces sin problema.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ── Quién puede entrar ──────────────────────────────────────────────────────
+create table if not exists public.prest_admins (
+  email      text primary key,
+  nombre     text,
+  created_at timestamptz not null default now()
+);
+alter table public.prest_admins enable row level security;
+revoke all on public.prest_admins from anon, authenticated;
+
+create or replace function public.prest_es_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from prest_admins
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  )
+$$;
+revoke all on function public.prest_es_admin() from public, anon;
+grant execute on function public.prest_es_admin() to authenticated;
+
+-- ── Clientes ────────────────────────────────────────────────────────────────
+create table if not exists public.prest_clientes (
+  id         uuid primary key default gen_random_uuid(),
+  nombre     text not null check (length(trim(nombre)) > 0),
+  telefono   text,
+  nota       text,
+  activo     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- ── Préstamos ───────────────────────────────────────────────────────────────
+create table if not exists public.prest_prestamos (
+  id             uuid primary key default gen_random_uuid(),
+  cliente_id     uuid not null references public.prest_clientes(id) on delete restrict,
+  monto          numeric(14,0) not null check (monto > 0),
+  interes_pct    numeric(6,2)  not null default 32 check (interes_pct >= 0 and interes_pct <= 200),
+  total          numeric(14,0) generated always as (round(monto * (1 + interes_pct / 100))) stored,
+  cuota_diaria   numeric(14,0) not null check (cuota_diaria > 0),
+  fecha_prestamo date not null default ((now() at time zone 'America/Bogota')::date),
+  fecha_inicio   date not null,  -- primer día que se cobra la cuota
+  estado         text not null default 'activo' check (estado in ('activo', 'pagado', 'anulado')),
+  nota           text,
+  created_at     timestamptz not null default now()
+);
+create index if not exists prest_prestamos_cliente_idx on public.prest_prestamos(cliente_id);
+create index if not exists prest_prestamos_estado_idx on public.prest_prestamos(estado);
+
+-- ── Pagos (uno por cada vez que el cliente paga) ───────────────────────────
+create table if not exists public.prest_pagos (
+  id          uuid primary key default gen_random_uuid(),
+  prestamo_id uuid not null references public.prest_prestamos(id) on delete restrict,
+  fecha       date not null default ((now() at time zone 'America/Bogota')::date),
+  valor       numeric(14,0) not null check (valor > 0),
+  nota        text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_pagos_prestamo_idx on public.prest_pagos(prestamo_id);
+create index if not exists prest_pagos_fecha_idx on public.prest_pagos(fecha);
+
+-- ── Historial de todos los cambios ─────────────────────────────────────────
+create table if not exists public.prest_historial (
+  id          bigserial primary key,
+  tabla       text not null,
+  registro_id uuid,
+  prestamo_id uuid,
+  accion      text not null,           -- crear / editar / borrar
+  antes       jsonb,
+  despues     jsonb,
+  usuario     text,
+  fecha       timestamptz not null default now()
+);
+create index if not exists prest_historial_prestamo_idx on public.prest_historial(prestamo_id, fecha desc);
+
+create or replace function public.prest_registrar_cambio()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  fila jsonb := to_jsonb(coalesce(new, old));
+  pid  uuid;
+begin
+  pid := case tg_table_name
+           when 'prest_pagos' then (fila ->> 'prestamo_id')::uuid
+           when 'prest_prestamos' then (fila ->> 'id')::uuid
+           else null
+         end;
+  insert into prest_historial (tabla, registro_id, prestamo_id, accion, antes, despues, usuario)
+  values (
+    tg_table_name,
+    (fila ->> 'id')::uuid,
+    pid,
+    case tg_op when 'INSERT' then 'crear' when 'UPDATE' then 'editar' else 'borrar' end,
+    case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end,
+    case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end,
+    coalesce(auth.jwt() ->> 'email', 'sistema')
+  );
+  return coalesce(new, old);
+end $$;
+
+drop trigger if exists prest_hist_clientes on public.prest_clientes;
+create trigger prest_hist_clientes after insert or update or delete on public.prest_clientes
+  for each row execute function public.prest_registrar_cambio();
+drop trigger if exists prest_hist_prestamos on public.prest_prestamos;
+create trigger prest_hist_prestamos after insert or update or delete on public.prest_prestamos
+  for each row execute function public.prest_registrar_cambio();
+drop trigger if exists prest_hist_pagos on public.prest_pagos;
+create trigger prest_hist_pagos after insert or update or delete on public.prest_pagos
+  for each row execute function public.prest_registrar_cambio();
+
+-- ── Cuando el saldo llega a 0 el préstamo queda "pagado" solo (y vuelve a "activo" si se corrige un pago) ──
+create or replace function public.prest_actualizar_estado()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  pid    uuid := coalesce(new.prestamo_id, old.prestamo_id);
+  pagado numeric;
+  tot    numeric;
+begin
+  select coalesce(sum(valor), 0) into pagado from prest_pagos where prestamo_id = pid;
+  select total into tot from prest_prestamos where id = pid;
+  update prest_prestamos
+     set estado = case when pagado >= tot then 'pagado' else 'activo' end
+   where id = pid
+     and estado <> 'anulado'
+     and estado <> case when pagado >= tot then 'pagado' else 'activo' end;
+  return null;
+end $$;
+
+drop trigger if exists prest_estado_pagos on public.prest_pagos;
+create trigger prest_estado_pagos after insert or update or delete on public.prest_pagos
+  for each row execute function public.prest_actualizar_estado();
+
+-- ── Seguridad: solo los correos de prest_admins ────────────────────────────
+alter table public.prest_clientes  enable row level security;
+alter table public.prest_prestamos enable row level security;
+alter table public.prest_pagos     enable row level security;
+alter table public.prest_historial enable row level security;
+
+revoke all on public.prest_clientes, public.prest_prestamos, public.prest_pagos, public.prest_historial from anon;
+grant select, insert, update on public.prest_clientes, public.prest_prestamos to authenticated;
+grant select, insert, update, delete on public.prest_pagos to authenticated;
+grant select on public.prest_historial to authenticated;
+revoke insert, update, delete on public.prest_historial from authenticated;
+
+drop policy if exists prest_clientes_admin on public.prest_clientes;
+create policy prest_clientes_admin on public.prest_clientes for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+
+drop policy if exists prest_prestamos_admin on public.prest_prestamos;
+create policy prest_prestamos_admin on public.prest_prestamos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+
+drop policy if exists prest_pagos_admin on public.prest_pagos;
+create policy prest_pagos_admin on public.prest_pagos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+
+drop policy if exists prest_historial_admin on public.prest_historial;
+create policy prest_historial_admin on public.prest_historial for select to authenticated
+  using (public.prest_es_admin());
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- DAR ACCESO A UNA PERSONA (después de crearle el usuario en Supabase → Authentication):
+--   insert into public.prest_admins (email, nombre) values ('correo@ejemplo.com', 'Lorena')
+--   on conflict (email) do nothing;
+-- QUITAR ACCESO:
+--   delete from public.prest_admins where email = 'correo@ejemplo.com';
+-- ═══════════════════════════════════════════════════════════════════════════
