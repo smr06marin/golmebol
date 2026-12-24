@@ -100,6 +100,7 @@ begin
            when 'prest_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_no_pagos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_cobros' then (fila ->> 'prestamo_id')::uuid
+           when 'prest_acuerdos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_recargos' then (fila ->> 'prestamo_id')::uuid
            when 'prest_prestamos' then (fila ->> 'id')::uuid
            else null
@@ -203,7 +204,7 @@ alter table public.prest_prestamos add column if not exists entregado numeric(14
 alter table public.prest_prestamos add column if not exists frecuencia text not null default 'diario';
 alter table public.prest_prestamos add column if not exists num_cuotas int;
 alter table public.prest_prestamos drop constraint if exists prest_prestamos_frecuencia_check;
-alter table public.prest_prestamos add constraint prest_prestamos_frecuencia_check check (frecuencia in ('diario', 'semanal', 'quincenal'));
+alter table public.prest_prestamos add constraint prest_prestamos_frecuencia_check check (frecuencia in ('diario', 'semanal', 'quincenal', 'mensual'));
 
 drop function if exists public.prest_renovar(uuid, numeric, numeric, numeric, date, text);
 create or replace function public.prest_renovar(
@@ -367,5 +368,28 @@ create policy prest_ubicaciones_admin on public.prest_ubicaciones for all to aut
   using (public.prest_es_admin()) with check (public.prest_es_admin());
 drop trigger if exists prest_hist_ubicaciones on public.prest_ubicaciones;
 create trigger prest_hist_ubicaciones after insert or update or delete on public.prest_ubicaciones
+  for each row execute function public.prest_registrar_cambio();
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- CUÁNDO SE LE COBRA: día que dice el cliente ("venga el viernes").
+-- Hasta ese día no sale en la ruta; ese día sale primero.
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_acuerdos (
+  id          uuid primary key default gen_random_uuid(),
+  prestamo_id uuid not null references public.prest_prestamos(id) on delete restrict,
+  fecha_cobro date not null,
+  nota        text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_acuerdos_prestamo_idx on public.prest_acuerdos(prestamo_id, created_at);
+alter table public.prest_acuerdos enable row level security;
+revoke all on public.prest_acuerdos from anon;
+grant select, insert, update, delete on public.prest_acuerdos to authenticated;
+drop policy if exists prest_acuerdos_admin on public.prest_acuerdos;
+create policy prest_acuerdos_admin on public.prest_acuerdos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());
+drop trigger if exists prest_hist_acuerdos on public.prest_acuerdos;
+create trigger prest_hist_acuerdos after insert or update or delete on public.prest_acuerdos
   for each row execute function public.prest_registrar_cambio();
 

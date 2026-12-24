@@ -77,7 +77,18 @@ export const FRECUENCIAS = {
   diario: { t: 'Diario', cada: 'día', cadaPl: 'días', dias: 1 },
   semanal: { t: 'Semanal', cada: 'semana', cadaPl: 'semanas', dias: 7 },
   quincenal: { t: 'Quincenal', cada: 'quincena', cadaPl: 'quincenas', dias: 15 },
+  mensual: { t: 'Mensual', cada: 'mes', cadaPl: 'meses', dias: 30, meses: 1 },
 }
+// Suma meses a una fecha: si el día no existe (31 de febrero) queda el último día de ese mes
+export function sumarMeses(s, n) {
+  const d = aFecha(s)
+  const dia = d.getUTCDate()
+  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n)
+  const ultimo = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
+  d.setUTCDate(Math.min(dia, ultimo))
+  return iso(d)
+}
+const NUM_DEFECTO = { semanal: 5, quincenal: 2, mensual: 1 }
 export const frecuenciaDe = p => (FRECUENCIAS[p?.frecuencia] ? p.frecuencia : 'diario')
 
 // Recordatorio de los precios de siempre (se puede negociar, es solo una guía).
@@ -97,6 +108,7 @@ export function sugerencia(monto, pct = 32) {
     diario: { cuota: diario, num: Math.ceil(total / (diario || 1)) },
     semanal: { cuota: semanal, num: 5, ultima: ultimaSemana },
     quincenal: { cuota: quincena, num: 2, ultima: ultimaQuincena },
+    mensual: { cuota: total, num: 1, ultima: total },   // un solo pago al mes
   }
 }
 
@@ -121,12 +133,13 @@ export function cronograma(p, tope = 600) {
     return out
   }
   const paso = FRECUENCIAS[frec].dias
-  const n = Math.max(1, Number(p.num_cuotas) || (frec === 'semanal' ? 5 : 2))
+  const n = Math.max(1, Number(p.num_cuotas) || NUM_DEFECTO[frec] || 1)
   let acum = 0
   for (let k = 0; k < n && acum < total; k++) {
     const v = k === n - 1 ? total - acum : Math.min(cuota, total - acum)
     acum += v
-    out.push({ fecha: ajustar(sumarDias(p.fecha_inicio, k * paso)), valor: v, n: k + 1 })
+    const f = frec === 'mensual' ? sumarMeses(p.fecha_inicio, k) : sumarDias(p.fecha_inicio, k * paso)
+    out.push({ fecha: ajustar(f), valor: v, n: k + 1 })
   }
   return out
 }

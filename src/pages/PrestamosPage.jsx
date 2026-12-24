@@ -5,7 +5,7 @@ import { descargarPdfDelDia } from '../lib/prestamosPdf'
 import { horarioCobro, telefonoWa, linkWhatsApp, mensajeCobro, cuotasVencidas } from '../lib/prestamosCobro'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
-  siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, moraPendiente, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
+  siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, moraPendiente, sumarMeses, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
 } from '../lib/prestamosCalc'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -179,7 +179,7 @@ function NuevoPrestamo({ clientes, deudaDe, onCerrar, onGuardado, onRenovar }) {
 // ═══════════════════════ Forma de pago + recordatorio de precios ═══════════════════════
 // El recordatorio sugiere los valores de siempre, pero todo se puede cambiar (se negocia con el cliente).
 const primerCobro = (base, frec) => {
-  const d = frec === 'diario' ? sumarDias(base, 1) : sumarDias(base, FRECUENCIAS[frec].dias)
+  const d = frec === 'diario' ? sumarDias(base, 1) : frec === 'mensual' ? sumarMeses(base, 1) : sumarDias(base, FRECUENCIAS[frec].dias)
   return esDiaCobro(d) ? d : siguienteDiaCobro(d)
 }
 function textoPlan(plan, frec) {
@@ -199,10 +199,10 @@ function textoPlan(plan, frec) {
 
 function SelectorFrecuencia({ frec, onCambio }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, background: '#fff', border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, background: '#fff', border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
       {Object.entries(FRECUENCIAS).map(([k, f]) => (
         <button key={k} type="button" onClick={() => onCambio(k)}
-          style={{ height: 44, borderRadius: 10, border: 'none', background: frec === k ? C.morado : 'transparent', color: frec === k ? '#fff' : C.texto2, fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>{f.t}</button>
+          style={{ height: 44, borderRadius: 10, border: 'none', background: frec === k ? C.morado : 'transparent', color: frec === k ? '#fff' : C.texto2, fontWeight: 800, fontSize: '.92rem', cursor: 'pointer', padding: 0 }}>{f.t}</button>
       ))}
     </div>
   )
@@ -227,7 +227,7 @@ function PlanPago({ monto, pct, frec, setFrec, cuota, setCuota, num, setNum, ini
     ? `${pesos(s.cuota)} diarios (${s.num} días)`
     : frec === 'semanal'
       ? `4 semanas de ${pesos(s.cuota)} y la última de ${pesos(s.ultima)}`
-      : `2 quincenas de ${pesos(s.cuota)}`
+      : frec === 'quincenal' ? `2 quincenas de ${pesos(s.cuota)}` : `1 pago de ${pesos(s.cuota)} al mes`
   return (
     <>
       <label style={etiqueta}>{paso}. ¿Cómo va a pagar?</label>
@@ -279,7 +279,7 @@ function VentanaRenovar({ prestamo, cliente, saldo, onCerrar, onGuardado }) {
   const [pct, setPct] = useState(String(Number(prestamo.interes_pct) || 32))
   const [cuota, setCuota] = useState('')
   const [frec, setFrec] = useState(frecuenciaDe(prestamo))
-  const [num, setNum] = useState(frecuenciaDe(prestamo) === 'diario' ? '' : String(prestamo.num_cuotas || (frecuenciaDe(prestamo) === 'semanal' ? 5 : 2)))
+  const [num, setNum] = useState(frecuenciaDe(prestamo) === 'diario' ? '' : String(prestamo.num_cuotas || sugerencia(0)[frecuenciaDe(prestamo)].num))
   const [inicio, setInicio] = useState(primerCobro(hoy, frecuenciaDe(prestamo)))
   const [nota, setNota] = useState('')
   const [error, setError] = useState('')
@@ -496,6 +496,7 @@ function PagoRapido({ prestamo, cliente, fecha, valor, onCerrar, onGuardado, onD
 // ═══════════════════════ Detalle de un préstamo (pagos, días e historial) ═══════════════════════
 function textoCambio(h) {
   const a = h.antes, d = h.despues
+  if (h.tabla === 'prest_acuerdos') return h.accion === 'borrar' ? `📅 Quitó la fecha acordada (${fechaCorta(a?.fecha_cobro)})` : `📅 Se le cobra el ${fechaCorta(d?.fecha_cobro)}${d?.nota ? ' · ' + d.nota : ''}`
   if (h.tabla === 'prest_ubicaciones') return h.accion === 'borrar' ? `📍 Borró la ubicación "${a?.nombre}"` : `📍 ${h.accion === 'crear' ? 'Marcó' : 'Cambió'} la ubicación "${d?.nombre}"`
   if (h.tabla === 'prest_recargos') {
     if (h.accion === 'crear') return `⏰ Interés por retraso: +${pesos(d?.valor)} (${d?.pct}% × ${d?.dias} días sobre ${pesos(d?.base)})${d?.nota ? ' · ' + d.nota : ''}`
@@ -754,6 +755,7 @@ function Ejercicio({ onCerrar }) {
     `• Diario: ${pesos(s.diario.cuota)} (${s.diario.num} días, de lunes a sábado)`,
     `• Semanal: 4 semanas de ${pesos(s.semanal.cuota)} y la última de ${pesos(s.semanal.ultima)}`,
     `• Quincenal: 2 quincenas de ${pesos(s.quincenal.cuota)}`,
+    `• Mensual: 1 pago de ${pesos(s.mensual.cuota)} al mes`,
   ].join('\n')
   async function compartir() {
     try {
@@ -797,6 +799,10 @@ function Ejercicio({ onCerrar }) {
             <div style={{ fontWeight: 900, fontSize: '1.3rem', color: C.texto }}>2 quincenas de {pesos(s.quincenal.cuota)}</div>
             {s.quincenal.ultima !== s.quincenal.cuota && <div style={{ color: C.texto2 }}>(la segunda de {pesos(s.quincenal.ultima)})</div>}
           </CajaPlan>
+          <CajaPlan titulo="MENSUAL · 1 MES" color={C.morado}>
+            <div style={{ fontWeight: 900, fontSize: '1.3rem', color: C.texto }}>1 pago de {pesos(s.mensual.cuota)}</div>
+            <div style={{ color: C.texto2 }}>al mes de hacer el préstamo</div>
+          </CajaPlan>
           <button type="button" onClick={compartir} style={{ ...btn(C.morado), width: '100%' }}>Enviar esta cuenta al cliente</button>
           {aviso && <div style={{ color: C.verde, fontWeight: 800, textAlign: 'center' }}>{aviso}</div>}
         </div>
@@ -808,7 +814,7 @@ function Ejercicio({ onCerrar }) {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '.88rem' }}>
             <thead>
               <tr style={{ background: C.moradoSuave, color: C.morado }}>
-                {['Presta', 'Diario', 'Semanal (4 + última)', 'Quincenal'].map(t => <th key={t} style={{ padding: '8px 6px', textAlign: 'left' }}>{t}</th>)}
+                {['Presta', 'Diario', 'Semanal (4 + última)', 'Quincenal', 'Mensual'].map(t => <th key={t} style={{ padding: '8px 6px', textAlign: 'left' }}>{t}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -820,6 +826,7 @@ function Ejercicio({ onCerrar }) {
                     <td style={{ padding: '8px 6px' }}>{pesos(x.diario.cuota)}</td>
                     <td style={{ padding: '8px 6px' }}>{pesos(x.semanal.cuota)} · {pesos(x.semanal.ultima)}</td>
                     <td style={{ padding: '8px 6px' }}>{pesos(x.quincenal.cuota)}</td>
+                    <td style={{ padding: '8px 6px' }}>{pesos(x.mensual.cuota)}</td>
                   </tr>
                 )
               })}
@@ -1145,6 +1152,76 @@ function VentanaUbicaciones({ cliente, ubicaciones, onCerrar, onCambio }) {
   )
 }
 
+// ═══════════════════════ Cuándo se le cobra (fecha que dice el cliente) ═══════════════════════
+// Si un cliente atrasado dice "venga el viernes", se anota y sale en la ruta de ese día (no antes).
+function VentanaAcuerdo({ prestamo, cliente, acuerdo, onCerrar, onCambio }) {
+  const hoy = hoyCol()
+  const [dia, setDia] = useState(acuerdo && acuerdo.fecha_cobro >= hoy ? acuerdo.fecha_cobro : '')
+  const [nota, setNota] = useState('')
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  // próximos 8 días (sin domingos ni festivos)
+  const opciones = []
+  for (let d = hoy; opciones.length < 8; d = sumarDias(d, 1)) if (esDiaCobro(d)) opciones.push(d)
+  const DSEM = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+  const etiquetaDia = d => d === hoy ? 'Hoy' : d === sumarDias(hoy, 1) ? 'Mañana' : `${DSEM[new Date(d + 'T12:00:00Z').getUTCDay()]} ${Number(d.slice(8))}`
+  async function guardar(e) {
+    e.preventDefault()
+    if (!dia) return setError('Escoge el día que dijo el cliente.')
+    setGuardando(true)
+    const { error: err } = await supabase.from('prest_acuerdos').insert({ prestamo_id: prestamo.id, fecha_cobro: dia, nota: nota.trim() || null })
+    setGuardando(false)
+    if (err) return setError('No se pudo guardar. Intenta otra vez.')
+    onCambio(); onCerrar()
+  }
+  async function quitar() {
+    await supabase.from('prest_acuerdos').delete().eq('id', acuerdo.id)
+    onCambio(); onCerrar()
+  }
+  return (
+    <Ventana titulo={`📅 ¿Cuándo se le cobra a ${cliente?.nombre?.split(' ')[0] || ''}?`} onCerrar={onCerrar}>
+      {acuerdo && acuerdo.fecha_cobro >= hoy && (
+        <div style={{ padding: '10px 12px', borderRadius: 14, background: C.moradoSuave, color: C.morado, fontWeight: 800 }}>
+          Ahora: se le cobra el {fechaLarga(acuerdo.fecha_cobro)}{acuerdo.nota ? ` · ${acuerdo.nota}` : ''}
+        </div>
+      )}
+      <form onSubmit={guardar}>
+        <label style={etiqueta}>Día que dijo el cliente</label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+          {opciones.map(d => (
+            <button key={d} type="button" onClick={() => setDia(d)}
+              style={{ height: 46, borderRadius: 12, border: `1.5px solid ${dia === d ? C.morado : C.borde}`, background: dia === d ? C.morado : '#fff', color: dia === d ? '#fff' : C.texto, fontWeight: 800, cursor: 'pointer' }}>{etiquetaDia(d)}</button>
+          ))}
+        </div>
+        <label style={etiqueta}>U otra fecha</label>
+        <input type="date" min={hoy} value={dia} onChange={e => setDia(e.target.value)} style={input}/>
+        <label style={etiqueta}>Nota (opcional)</label>
+        <input value={nota} onChange={e => setNota(e.target.value)} style={input} placeholder="Ej: después de las 5, le pagan el viernes"/>
+        {error && <div style={{ marginTop: 10, color: C.rojo, fontWeight: 700 }}>{error}</div>}
+        <button type="submit" disabled={guardando} style={{ ...btn(C.morado), width: '100%', marginTop: 14 }}>{guardando ? 'Guardando…' : dia ? `Cobrarle el ${fechaCorta(dia)}` : 'Guardar'}</button>
+        {acuerdo && acuerdo.fecha_cobro >= hoy && <button type="button" onClick={quitar} style={{ ...btn('#fff', C.rojo), width: '100%', marginTop: 8, border: `1.5px solid ${C.rojo}` }}>Quitar fecha acordada</button>}
+        <div style={{ color: C.muted, fontSize: '.82rem', marginTop: 8 }}>Hasta ese día no sale en la ruta. Ese día sale primero con "Dijo que pagaba hoy".</div>
+      </form>
+    </Ventana>
+  )
+}
+
+// Texto de la ruta del día para mandarlo por WhatsApp a quien va a recoger
+function textoRuta(fecha, ruta, ubicaciones) {
+  const lineas = [`🛵 *Ruta de cobro · ${fechaLarga(fecha)}*`, `${ruta.length} ${ruta.length === 1 ? 'cliente' : 'clientes'}`, '']
+  ruta.forEach(({ c, e, motivo }, i) => {
+    const cobrar = e.vencido ? e.saldo : e.atraso + e.faltaHoy
+    lineas.push(`*${i + 1}. ${c?.nombre || 'Cliente'}* — cobrar ${pesos(cobrar)}`)
+    lineas.push(`   ${motivo}${c?.telefono ? ` · 📞 ${c.telefono}` : ''}`)
+    ubicaciones.filter(u => u.cliente_id === c?.id).forEach(u => {
+      lineas.push(`   📍 ${u.nombre}${u.direccion ? ': ' + u.direccion : ''}${u.nota ? ' (' + u.nota + ')' : ''}`)
+      lineas.push(`   ${linkMapa(u)}`)
+    })
+    lineas.push('')
+  })
+  return lineas.join('\n')
+}
+
 // ═══════════════════════ Página ═══════════════════════
 export default function PrestamosPage() {
   const navigate = useNavigate()
@@ -1168,6 +1245,8 @@ export default function PrestamosPage() {
   const [moraId, setMoraId] = useState(null)
   const [ubicaciones, setUbicaciones] = useState([])
   const [ubicClienteId, setUbicClienteId] = useState(null)
+  const [acuerdos, setAcuerdos] = useState([])
+  const [acuerdoId, setAcuerdoId] = useState(null)
   const [renovarId, setRenovarId] = useState(null)
   const [verEjercicio, setVerEjercicio] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
@@ -1189,7 +1268,7 @@ export default function PrestamosPage() {
   const tieneAcceso = acceso && acceso.email === emailSesion ? acceso.ok : null
 
   const cargar = useCallback(async () => {
-    const [c, p, g, n, k, rc, ub] = await Promise.all([
+    const [c, p, g, n, k, rc, ub, ac] = await Promise.all([
       supabase.from('prest_clientes').select('*').order('nombre'),
       supabase.from('prest_prestamos').select('*').neq('estado', 'anulado').order('created_at'),
       supabase.from('prest_pagos').select('*').order('fecha'),
@@ -1197,7 +1276,9 @@ export default function PrestamosPage() {
       supabase.from('prest_cobros').select('id, prestamo_id, fecha, created_at').gte('fecha', sumarDias(hoyCol(), -60)),
       supabase.from('prest_recargos').select('*').order('fecha'),
       supabase.from('prest_ubicaciones').select('*').order('created_at'),
+      supabase.from('prest_acuerdos').select('*').gte('fecha_cobro', sumarDias(hoyCol(), -60)).order('created_at'),
     ])
+    setAcuerdos(ac.error ? [] : (ac.data || []))
     setUbicaciones(ub.error ? [] : (ub.data || []))
     const recargos = rc.error ? [] : (rc.data || [])
     setClientes(c.data || []); setPrestamos((p.data || []).map(x => ({ ...x, recargos: recargos.filter(r => r.prestamo_id === x.id) }))); setPagos(g.data || []); setNoPagos(n.error ? [] : (n.data || [])); setCobros(k.error ? [] : (k.data || []))
@@ -1244,10 +1325,26 @@ export default function PrestamosPage() {
   }, [filas, noPagos, fecha])
 
   const ORDEN = { atrasado: 0, pendiente: 1, aldia: 2, espera: 3, pagado: 4 }
+  // Último "cuándo se le cobra" de cada préstamo
+  const acuerdoDe = pid => { const l = acuerdos.filter(x => x.prestamo_id === pid); return l[l.length - 1] || null }
+  // Ruta del día: los vencidos, los atrasados, a los que les toca ese día y los que dijeron que pagaban ese día.
+  // Si un atrasado dijo otro día más adelante, no sale hasta ese día.
+  const ruta = filas.map(f => {
+    if (f.e.saldo <= 0 || f.e.tipo === 'espera' || f.e.pagadoDia > 0) return null
+    const ac = acuerdoDe(f.p.id)
+    if (ac && ac.fecha_cobro === fecha) return { ...f, motivo: `📅 Dijo que pagaba hoy${ac.nota ? ' (' + ac.nota + ')' : ''}`, orden: 0 }
+    if (ac && ac.fecha_cobro > fecha) return null
+    if (f.e.vencido) return { ...f, motivo: `⏰ Vencido desde el ${fechaCorta(f.e.vence)}`, orden: 1 }
+    if (f.e.tipo === 'atrasado') return { ...f, motivo: `Atrasado ${f.e.cuotasAtraso} ${f.e.cuotasAtraso === 1 ? FRECUENCIAS[f.e.frec].cada : FRECUENCIAS[f.e.frec].cadaPl}`, orden: 2 }
+    if (f.e.tipo === 'pendiente') return { ...f, motivo: 'Le toca pagar hoy', orden: 3 }
+    return null
+  }).filter(Boolean).sort((a, b) => (a.orden - b.orden) || (b.e.atraso - a.e.atraso))
+  const enRuta = new Set(ruta.map(x => x.p.id))
+  const nVencidos = filas.filter(f => f.e.vencido).length
   const porCobrar = filas.filter(f => f.e.saldo > 0 && (f.e.tipo === 'atrasado' || f.e.tipo === 'pendiente')).sort((a, b) => b.e.atraso - a.e.atraso)
   const noPagoDe = (prestamoId, dia) => noPagos.find(x => x.prestamo_id === prestamoId && x.fecha === dia)
   const visibles = filas
-    .filter(f => filtro === 'todos' || (filtro === 'atrasados' && f.e.tipo === 'atrasado') || (filtro === 'pendientes' && f.e.faltaHoy > 0) || (filtro === 'aldia' && f.e.tipo === 'aldia') || (filtro === 'pagados' && f.e.tipo === 'pagado') || (filtro === 'pagaron' && f.e.pagadoDia > 0) || (filtro === 'nopagaron' && !f.e.pagadoDia && !!noPagoDe(f.p.id, fecha)))
+    .filter(f => filtro === 'todos' || (filtro === 'ruta' && enRuta.has(f.p.id)) || (filtro === 'vencidos' && f.e.vencido) || (filtro === 'atrasados' && f.e.tipo === 'atrasado') || (filtro === 'pendientes' && f.e.faltaHoy > 0) || (filtro === 'aldia' && f.e.tipo === 'aldia') || (filtro === 'pagados' && f.e.tipo === 'pagado') || (filtro === 'pagaron' && f.e.pagadoDia > 0) || (filtro === 'nopagaron' && !f.e.pagadoDia && !!noPagoDe(f.p.id, fecha)))
     .filter(f => !buscar.trim() || (f.c?.nombre || '').toLowerCase().includes(buscar.trim().toLowerCase()))
     .sort((a, b) => (ORDEN[a.e.tipo] - ORDEN[b.e.tipo]) || (b.e.atraso - a.e.atraso) || (a.c?.nombre || '').localeCompare(b.c?.nombre || ''))
 
@@ -1333,6 +1430,21 @@ export default function PrestamosPage() {
           <Aviso activo={filtro === 'pendientes'} onClick={() => setFiltro(filtro === 'pendientes' ? 'todos' : 'pendientes')} color={C.ambar} fondo={C.ambarSuave} num={resumen.pendientes} txt={esHoy ? 'Faltan hoy' : 'Faltaron'} valor={pesos(resumen.faltaHoy)}/>
           <Aviso activo={filtro === 'pagaron'} onClick={() => setFiltro(filtro === 'pagaron' ? 'todos' : 'pagaron')} color={C.verde} fondo={C.verdeSuave} num={resumen.pagaronDia} txt="Pagaron" valor={pesos(resumen.cobradoDia)}/>
         </div>
+        <button type="button" onClick={() => setFiltro(filtro === 'ruta' ? 'todos' : 'ruta')}
+          style={{ ...btn(filtro === 'ruta' ? C.texto : C.morado), width: '100%', marginTop: 8, height: 54, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          🛵 {filtro === 'ruta' ? 'Viendo la ruta del día · ver todos' : `Ruta del día: ${ruta.length} por recoger`}
+        </button>
+        {filtro === 'ruta' && ruta.length > 0 && (
+          <div style={{ ...caja, marginTop: 8, padding: 12 }}>
+            <div style={{ fontWeight: 900 }}>🛵 Ruta de {esHoy ? 'hoy' : fechaCorta(fecha)} · {ruta.length} {ruta.length === 1 ? 'cliente' : 'clientes'}</div>
+            <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 2 }}>Por recoger: <b style={{ color: C.morado }}>{pesos(ruta.reduce((s2, x) => s2 + (x.e.vencido ? x.e.saldo : x.e.atraso + x.e.faltaHoy), 0))}</b> · primero los que dijeron que pagaban hoy, luego vencidos y atrasados.</div>
+            <button type="button" onClick={async () => {
+              const t = textoRuta(fecha, ruta, ubicaciones)
+              try { if (navigator.share) { await navigator.share({ text: t }); return } } catch { return }
+              window.open(`https://wa.me/?text=${encodeURIComponent(t)}`, '_blank', 'noopener')
+            }} style={{ ...btn('#25d366'), width: '100%', marginTop: 10, height: 48 }}>📤 Enviar la ruta a quien va a recoger</button>
+          </div>
+        )}
         {porCobrar.length > 0 && (
           <button type="button" onClick={() => setCobrarIds(porCobrar.map(f => f.p.id))}
             style={{ ...btn('#25d366'), width: '100%', marginTop: 8, height: 54, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxShadow: '0 8px 20px rgba(37,211,102,.3)' }}>
@@ -1352,7 +1464,7 @@ export default function PrestamosPage() {
         {/* Buscar y filtros */}
         <input value={buscar} onChange={e => setBuscar(e.target.value)} placeholder="Buscar cliente…" style={{ ...input, marginTop: 12 }}/>
         <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginTop: 8, paddingBottom: 4 }}>
-          {[['todos', 'Todos'], ['atrasados', 'Atrasados'], ['pendientes', 'Faltan'], ['nopagaron', `No pagaron${resumen.noPagaron ? ' (' + resumen.noPagaron + ')' : ''}`], ['aldia', 'Al día'], ['pagaron', 'Pagaron'], ['pagados', 'Terminaron']].map(([k, t]) => (
+          {[['todos', 'Todos'], ['ruta', `🛵 Ruta del día (${ruta.length})`], ['vencidos', `⏰ Vencidos (${nVencidos})`], ['atrasados', 'Atrasados'], ['pendientes', 'Faltan'], ['nopagaron', `No pagaron${resumen.noPagaron ? ' (' + resumen.noPagaron + ')' : ''}`], ['aldia', 'Al día'], ['pagaron', 'Pagaron'], ['pagados', 'Terminaron']].map(([k, t]) => (
             <button key={k} type="button" onClick={() => setFiltro(k)} style={{ flexShrink: 0, height: 38, padding: '0 14px', borderRadius: 999, border: `1.5px solid ${filtro === k ? C.morado : C.borde}`, background: filtro === k ? C.morado : '#fff', color: filtro === k ? '#fff' : C.texto2, fontWeight: 800, cursor: 'pointer' }}>{t}</button>
           ))}
         </div>
@@ -1373,6 +1485,18 @@ export default function PrestamosPage() {
                     <div style={{ fontWeight: 900, fontSize: '1.15rem', lineHeight: 1.15 }}>{c?.nombre || 'Cliente'}{p.renovacion_de && <span style={{ marginLeft: 8, verticalAlign: 'middle', padding: '2px 8px', borderRadius: 999, background: C.moradoSuave, color: C.morado, fontSize: '.72rem', fontWeight: 900 }}>🔄 RENOVÓ</span>}</div>
                     <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                       <Chip tipo={e.tipo} e={e}/>
+                      {e.vencido && <span style={{ padding: '6px 10px', borderRadius: 999, background: C.rojo, color: '#fff', fontWeight: 900, fontSize: '.8rem' }}>⏰ VENCIDO {fechaCorta(e.vence)}</span>}
+                      {e.saldo > 0 && (() => {
+                        const ac = acuerdoDe(p.id)
+                        const vigente = ac && ac.fecha_cobro >= fecha
+                        if (!vigente && e.tipo !== 'atrasado' && !e.vencido) return null
+                        return (
+                          <span role="button" tabIndex={0} onClick={ev => { ev.stopPropagation(); setAcuerdoId(p.id) }}
+                            style={{ padding: '6px 10px', borderRadius: 999, background: vigente ? C.ambarSuave : '#fff', border: `1.5px ${vigente ? 'solid' : 'dashed'} ${C.ambar}`, color: C.ambar, fontWeight: 800, fontSize: '.82rem', cursor: 'pointer' }}>
+                            📅 {vigente ? (ac.fecha_cobro === fecha ? 'Dijo que pagaba hoy' : `Cobrar ${fechaCorta(ac.fecha_cobro)}`) : 'Cuándo cobrar'}
+                          </span>
+                        )
+                      })()}
                       {(() => {
                         const n = ubicaciones.filter(u => u.cliente_id === p.cliente_id).length
                         return (
@@ -1450,6 +1574,10 @@ export default function PrestamosPage() {
       )}
 
       {verEjercicio && <Ejercicio onCerrar={() => setVerEjercicio(false)}/>}
+      {acuerdoId && prestamos.find(x => x.id === acuerdoId) && (() => {
+        const pr = prestamos.find(x => x.id === acuerdoId)
+        return <VentanaAcuerdo prestamo={pr} cliente={porCliente[pr.cliente_id]} acuerdo={acuerdoDe(pr.id)} onCerrar={() => setAcuerdoId(null)} onCambio={cargar}/>
+      })()}
       {ubicClienteId && porCliente[ubicClienteId] && (
         <VentanaUbicaciones cliente={porCliente[ubicClienteId]} ubicaciones={ubicaciones.filter(u => u.cliente_id === ubicClienteId)}
           onCerrar={() => setUbicClienteId(null)} onCambio={cargar}/>
@@ -1479,7 +1607,7 @@ export default function PrestamosPage() {
             }}/>
         )
       })()}
-      {detalle && !pagoAbierto && !renovarId && !moraId && !ubicClienteId && (
+      {detalle && !pagoAbierto && !renovarId && !moraId && !ubicClienteId && !acuerdoId && (
         <Detalle prestamo={detalle} cliente={porCliente[detalle.cliente_id]} pagos={pagosDe[detalle.id] || []} noPagos={noPagos.filter(x => x.prestamo_id === detalle.id)} fecha={fecha}
           onCerrar={() => setDetalleId(null)} onCambio={cargar}
           onPago={pago => setPagoAbierto({ prestamoId: detalle.id, pago: pago?.id ? pago : null })}
