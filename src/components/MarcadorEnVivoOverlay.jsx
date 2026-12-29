@@ -75,10 +75,18 @@ function StatsEquipo({ faltas, mostrarFaltas, amarillas, azules, rojas }) {
       background: 'rgba(6,6,8,.94)', borderRadius: '0 0 10px 10px', padding: '3px 8px 4px', marginTop: '-1px',
       boxShadow: '0 3px 10px rgba(0,0,0,.45)',
     }}>
-      {mostrarFaltas && (
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: '4px', whiteSpace: 'nowrap' }}>
-          <span style={{ fontFamily: FUENTE, fontWeight: 700, fontSize: 'clamp(.5rem, 2.2vw, .62rem)', letterSpacing: '.08em', color: '#9aa0a6' }}>FALTAS</span>
+      {mostrarFaltas && (faltas || 0) < 5 && (
+        <span title="Faltas acumuladas" style={{ display: 'flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap' }}>
+          <span style={{ fontFamily: FUENTE, fontWeight: 800, fontSize: 'clamp(.46rem, 2vw, .58rem)', lineHeight: 1, color: '#9aa0a6', border: '1px solid #5f6368', borderRadius: '3px', padding: '1px 3px' }}>F</span>
           <span style={{ ...NUMEROS, fontWeight: 700, fontSize: 'clamp(.78rem, 3.2vw, .98rem)', color: '#fff' }}>{faltas || 0}</span>
+        </span>
+      )}
+      {/* Desde la 5ª falta del tiempo: letrero rojo de ACUMULADAS (la siguiente es tiro libre directo) */}
+      {mostrarFaltas && (faltas || 0) >= 5 && (
+        <span title="Faltas acumuladas: la siguiente es tiro libre directo" style={{ display: 'flex', alignItems: 'center', gap: '3px', whiteSpace: 'nowrap', background: '#d93025', borderRadius: '5px', padding: '1px 6px', boxShadow: '0 0 12px rgba(217,48,37,.7)', animation: 'gmFaltasAcum 1.4s ease-in-out infinite' }}>
+          <span style={{ fontFamily: FUENTE, fontWeight: 800, fontSize: 'clamp(.46rem, 2vw, .58rem)', lineHeight: 1, color: '#fff', border: '1px solid rgba(255,255,255,.75)', borderRadius: '3px', padding: '1px 3px' }}>F</span>
+          <span style={{ ...NUMEROS, fontWeight: 800, fontSize: 'clamp(.78rem, 3.2vw, .98rem)', color: '#fff' }}>{faltas}</span>
+          <style>{'@keyframes gmFaltasAcum { 0%,100% { box-shadow: 0 0 6px rgba(217,48,37,.5) } 50% { box-shadow: 0 0 16px rgba(217,48,37,.95) } }'}</style>
         </span>
       )}
       {tarjetas.map(([tipo, n]) => (
