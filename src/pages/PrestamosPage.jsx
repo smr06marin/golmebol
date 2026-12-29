@@ -855,9 +855,26 @@ function Ejercicio({ onCerrar }) {
 // ═══════════════════════ Cobrar por WhatsApp ═══════════════════════
 // Abre el chat de cada cliente con el mensaje ya escrito (WhatsApp no permite enviarlo solo).
 // Respeta la ley de cobranza: horario permitido y máximo un mensaje por día a cada cliente.
-const CLAVE_DATOS_TRANSF = 'prest_datos_transferencia'
+const CLAVE_DATOS_TRANSF = 'prest_datos_transferencia_v2'
+const CLAVE_DATOS_TRANSF_VIEJA = 'prest_datos_transferencia'
+// Número de Daviplata para que los clientes transfieran
+const DAVIPLATA = '312 720 2681'
+// Toma lo que estaba guardado en el celular y deja el Daviplata con el número nuevo
+function leerDatosTransferencia() {
+  try {
+    const guardado = localStorage.getItem(CLAVE_DATOS_TRANSF)
+    if (guardado != null) return guardado
+    const viejo = (localStorage.getItem(CLAVE_DATOS_TRANSF_VIEJA) || '').trim()
+    let v
+    if (!viejo) v = `Daviplata ${DAVIPLATA}`
+    else if (/daviplata/i.test(viejo)) v = viejo.replace(/(daviplata\D*)\d[\d .-]{7,}\d/i, `$1${DAVIPLATA}`)
+    else v = `${viejo} · Daviplata ${DAVIPLATA}`
+    localStorage.setItem(CLAVE_DATOS_TRANSF, v)
+    return v
+  } catch { return `Daviplata ${DAVIPLATA}` }
+}
 function VentanaCobro({ items, fecha, cobros, onCerrar, onCambio }) {
-  const [datos, setDatos] = useState(() => { try { return localStorage.getItem(CLAVE_DATOS_TRANSF) || '' } catch { return '' } })
+  const [datos, setDatos] = useState(leerDatosTransferencia)
   const [telefonos, setTelefonos] = useState({})
   const [abierto, setAbierto] = useState(items.length === 1 ? items[0].p.id : null)
   const [enviando, setEnviando] = useState(null)
