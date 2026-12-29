@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { descargarPdfDelDia } from '../lib/prestamosPdf'
-import { horarioCobro, telefonoWa, linkWhatsApp, mensajeCobro, cuotasVencidas } from '../lib/prestamosCobro'
+import { horarioCobro, telefonoWa, linkWhatsApp, mensajeCobro, cuotasVencidas, mensajeRecibo } from '../lib/prestamosCobro'
 import {
   hoyCol, sumarDias, pesos, fechaLarga, fechaCorta, esDiaCobro, esFestivo, esDomingo,
   siguienteDiaCobro, estadoPrestamo, fechaFinEstimada, moraPendiente, sumarMeses, proximoDiaSemana, usaDiaFijo, textoFrecuencia, DIAS_SEMANA, DIAS_PLURAL, FRECUENCIAS, frecuenciaDe, sugerencia, cronograma,
@@ -562,7 +562,7 @@ function textoCambio(h) {
   return `Préstamo: ${cambios.join(' · ') || 'editado'}`
 }
 
-function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar, onCobrar, onMora, onUbicaciones, numUbicaciones = 0, onEditar }) {
+function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPago, onCambio, onRenovar, onCobrar, onMora, onUbicaciones, numUbicaciones = 0, onEditar, onRecibo }) {
   const e = estadoPrestamo(prestamo, pagos, fecha)
   const [historial, setHistorial] = useState(null)
   const [borrando, setBorrando] = useState(null)
@@ -647,7 +647,10 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
         </div>
       </>)}
 
-      <h3 style={{ margin: '20px 0 4px', color: C.texto }}>Historial de pagos ({pagos.length})</h3>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 4px' }}>
+        <h3 style={{ margin: 0, color: C.texto, flex: 1 }}>Historial de pagos ({pagos.length})</h3>
+        {pagos.length > 0 && <button type="button" onClick={() => onRecibo()} style={{ ...btn('#25d366'), height: 38, fontSize: '.88rem', padding: '0 12px' }}>🧾 Enviar recibo</button>}
+      </div>
       {Object.keys(porMedio).length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
           {Object.entries(porMedio).map(([m, v]) => <span key={m} style={{ padding: '4px 10px', borderRadius: 999, background: '#fff', border: `1px solid ${C.borde}`, fontSize: '.82rem', fontWeight: 800, color: C.texto2 }}>{MEDIO_TXT[m] || m}: {pesos(v)}</span>)}
@@ -669,6 +672,7 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
               <div style={{ marginTop: 8, color: C.morado, fontWeight: 700, fontSize: '.85rem' }}>🔄 Se pagó con la renovación (no es plata recibida)</div>
             ) : (
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button type="button" aria-label="Enviar recibo de este pago" onClick={() => onRecibo(p.id)} style={{ ...btn('#25d366'), height: 40, fontSize: '.9rem', padding: '0 12px' }}>🧾</button>
               <button type="button" onClick={() => onPago(p)} style={{ ...btn(C.moradoSuave, C.morado), height: 40, fontSize: '.9rem', flex: 1 }}>Corregir</button>
               <button type="button" onClick={() => borrarPago(p)} disabled={!!borrando} style={{ ...btn('#fff', C.rojo), height: 40, fontSize: '.9rem', flex: 1, border: `1.5px solid ${C.rojo}` }}>🗑 Borrar</button>
             </div>
@@ -1512,9 +1516,20 @@ export default function PrestamosPage() {
 
   useEffect(() => {
     if (!deshacer) return
-    const t = setTimeout(() => setDeshacer(null), 12000)
+    const t = setTimeout(() => setDeshacer(null), deshacer.prestamoId ? 25000 : 12000)
     return () => clearTimeout(t)
   }, [deshacer])
+  // Recibo por WhatsApp: al celular del cliente si lo tiene; si no, se escoge a quién enviarlo
+  async function enviarRecibo(prestamoId, pagoId) {
+    const pr = prestamos.find(x => x.id === prestamoId)
+    if (!pr) return
+    const cli = porCliente[pr.cliente_id]
+    const lista = pagosDe[pr.id] || []
+    const texto = mensajeRecibo({ cliente: cli, p: pr, e: estadoPrestamo(pr, lista, hoyCol()), pagos: lista, pago: lista.find(x => x.id === pagoId) })
+    if (telefonoWa(cli?.telefono)) { window.open(linkWhatsApp(cli.telefono, texto), '_blank', 'noopener'); return }
+    try { if (navigator.share) { await navigator.share({ text: texto }); return } } catch { return }
+    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener')
+  }
   async function deshacerPago() {
     const d = deshacer
     setDeshacer(null)
@@ -1722,7 +1737,7 @@ export default function PrestamosPage() {
         return (
           <PagoRapido prestamo={pr} cliente={porCliente[pr.cliente_id]} fecha={fecha} valor={valorRapido} onCerrar={() => setRapidoId(null)}
             onDividir={() => { setRapidoId(null); setPagoAbierto({ prestamoId: pr.id }) }}
-            onGuardado={(id, medio) => { setRapidoId(null); setDeshacer({ id, texto: `${porCliente[pr.cliente_id]?.nombre?.split(' ')[0] || 'Pago'}: ${pesos(valorRapido)} en ${MEDIO_TXT[medio]}` }); cargar() }}/>
+            onGuardado={(id, medio) => { setRapidoId(null); setDeshacer({ id, prestamoId: pr.id, texto: `${porCliente[pr.cliente_id]?.nombre?.split(' ')[0] || 'Pago'}: ${pesos(valorRapido)} en ${MEDIO_TXT[medio]}` }); cargar() }}/>
         )
       })()}
 
@@ -1730,6 +1745,7 @@ export default function PrestamosPage() {
       {deshacer && (
         <div style={{ position: 'fixed', left: 14, right: 14, bottom: 'calc(84px + env(safe-area-inset-bottom))', zIndex: 60, maxWidth: 612, margin: '0 auto', background: C.texto, color: '#fff', borderRadius: 16, padding: '10px 10px 10px 16px', display: 'flex', alignItems: 'center', gap: 10, boxShadow: '0 12px 30px rgba(0,0,0,.3)' }}>
           <span style={{ flex: 1, fontWeight: 700 }}>✓ {deshacer.texto}</span>
+          {deshacer.prestamoId && <button type="button" onClick={() => enviarRecibo(deshacer.prestamoId, deshacer.id)} style={{ ...btn('#25d366'), height: 42, fontSize: '.95rem', padding: '0 12px' }}>🧾 Recibo</button>}
           {deshacer.id ? <button type="button" onClick={deshacerPago} style={{ ...btn('#fff', C.rojo), height: 42, fontSize: '.95rem' }}>Deshacer</button>
             : <button type="button" onClick={() => setDeshacer(null)} style={{ ...btn('transparent', '#fff'), height: 42, fontSize: '.95rem' }}>OK</button>}
         </div>
@@ -1782,12 +1798,13 @@ export default function PrestamosPage() {
           onCobrar={() => { setDetalleId(null); setCobrarIds([detalle.id]) }}
           onMora={() => setMoraId(detalle.id)}
           onEditar={() => setEditarId(detalle.id)}
+          onRecibo={pagoId => enviarRecibo(detalle.id, pagoId)}
           onUbicaciones={() => setUbicClienteId(detalle.cliente_id)} numUbicaciones={ubicaciones.filter(u => u.cliente_id === detalle.cliente_id).length}/>
       )}
       {prestamoPago && (
         <VentanaPago prestamo={prestamoPago} cliente={porCliente[prestamoPago.cliente_id]} fecha={fecha} pago={pagoAbierto.pago}
           cuotaSugerida={estadoPrestamo(prestamoPago, pagosDe[prestamoPago.id] || [], fecha).proxima?.valor}
-          onCerrar={() => setPagoAbierto(null)} onGuardado={() => { setPagoAbierto(null); cargar() }}/>
+          onCerrar={() => setPagoAbierto(null)} onGuardado={() => { const pid = prestamoPago.id; const editando = !!pagoAbierto.pago; setPagoAbierto(null); cargar(); if (!editando) setDeshacer({ id: null, prestamoId: pid, texto: 'Pago guardado' }) }}/>
       )}
     </div>
   )

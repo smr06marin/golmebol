@@ -58,7 +58,7 @@ export function mensajeCobro({ cliente, p, e, fecha, datosTransferencia = '' }) 
   lineas.push(`• Cuota ${e.frec === 'diario' ? 'diaria' : f.t.toLowerCase()}: ${pesos(e.cuota)}${usaDiaFijo(e.frec) && p.dia_cobro != null ? ` (${DIAS_PLURAL[p.dia_cobro]})` : ''}`)
   if (e.vencido) {
     lineas.push('')
-    lineas.push(`⏰ *Tu préstamo venció el ${fechaCorta(e.vence)}.* Desde el día siguiente corre el ${MORA_PCT_DIARIO}% diario sobre lo que debes.`)
+    lineas.push(`⏰ *Tu préstamo venció el ${fechaCorta(e.vence)}.* Desde el día siguiente corre un recargo por cada día de retraso.`)
   }
   if (vencidas.length) {
     lineas.push('')
@@ -74,9 +74,53 @@ export function mensajeCobro({ cliente, p, e, fecha, datosTransferencia = '' }) 
   if (datosTransferencia.trim()) lineas.push(`   ${datosTransferencia.trim()}`)
   lineas.push('')
   // Recordatorio fijo en todos los mensajes: interés por retraso después de la fecha final
-  if (e.vencido) lineas.push(`⚠️ Recuerda: cada día que pase sin pagar suma ${MORA_PCT_DIARIO}% diario sobre lo que debes. Ponte al día para que no siga subiendo.`)
-  else if (e.vence) lineas.push(`⚠️ Recuerda: tu préstamo termina el *${fechaCorta(e.vence)}*. Si después de esa fecha todavía debes, se cobra *${MORA_PCT_DIARIO}% diario* de interés sobre lo que quede debiendo.`)
-  else lineas.push(`⚠️ Recuerda: si no terminas de pagar en la fecha acordada, se cobra ${MORA_PCT_DIARIO}% diario de interés sobre lo que debas.`)
+  // Al cliente nunca se le muestran porcentajes: solo plata. El recargo diario se calcula sobre lo que debe hoy.
+  const recargoDia = Math.round((e.saldo * MORA_PCT_DIARIO) / 100 / 100) * 100
+  if (e.vencido) lineas.push(`⚠️ Recuerda: cada día que pase sin pagar se te suman *${pesos(recargoDia)}* más. Ponte al día para que no siga subiendo.`)
+  else if (e.vence) lineas.push(`⚠️ Recuerda: tu préstamo termina el *${fechaCorta(e.vence)}*. Si después de esa fecha todavía debes, se cobra un recargo por cada día de retraso (hoy serían *${pesos(recargoDia)}* diarios).`)
+  else lineas.push('⚠️ Recuerda: si no terminas de pagar en la fecha acordada, se cobra un recargo por cada día de retraso.')
   lineas.push('¡Gracias! 🙏')
+  return lineas.join('\n')
+}
+
+// ── Recibo de pago para el cliente (sin porcentajes: solo plata) ──
+const MEDIO_RECIBO = { efectivo: 'Efectivo', nequi: 'Nequi', daviplata: 'Daviplata', llave: 'Llave', anterior: 'Pagado antes', renovacion: 'Renovación' }
+const hora12 = h => {
+  if (!h) return ''
+  const [hh, mm] = String(h).split(':').map(Number)
+  return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'a. m.' : 'p. m.'}`
+}
+const mediosTexto = x => (x.medios?.length ? x.medios : [{ medio: 'efectivo', valor: x.valor }])
+  .filter(m => Number(m.valor) > 0).map(m => `${MEDIO_RECIBO[m.medio] || m.medio} ${pesos(m.valor)}`).join(' + ')
+
+// pagos: todos los pagos del préstamo · pago: el que se acaba de hacer (si no, el último)
+export function mensajeRecibo({ cliente, p, e, pagos, pago }) {
+  const orden = [...pagos].sort((a, b) => (a.fecha + (a.hora || '') + (a.created_at || '')).localeCompare(b.fecha + (b.hora || '') + (b.created_at || '')))
+  const este = pago || orden[orden.length - 1]
+  const lineas = []
+  lineas.push('🧾 *RECIBO DE PAGO*')
+  lineas.push(`*${cliente?.nombre || 'Cliente'}*`)
+  lineas.push('')
+  if (este) {
+    lineas.push(`✅ *Pago recibido: ${pesos(este.valor)}*`)
+    lineas.push(`   ${fechaLarga(este.fecha)}${este.hora ? ' · ' + hora12(este.hora) : ''}`)
+    lineas.push(`   ${mediosTexto(este)}`)
+    lineas.push('')
+  }
+  lineas.push('📋 *Tu préstamo*')
+  lineas.push(`• Te prestamos: ${pesos(p.monto)} (${fechaCorta(p.fecha_prestamo)})`)
+  lineas.push(`• Total a pagar: ${pesos(e.totalBase ?? e.total)}`)
+  if (e.totalRecargos > 0) lineas.push(`• Recargo por retraso: ${pesos(e.totalRecargos)}`)
+  lineas.push('')
+  lineas.push(`🗓️ *Tus pagos (${orden.length})*`)
+  const muestra = orden.slice(-15)
+  if (orden.length > muestra.length) lineas.push(`   … ${orden.length - muestra.length} pagos antes por ${pesos(orden.slice(0, -15).reduce((s, x) => s + Number(x.valor), 0))}`)
+  muestra.forEach(x => lineas.push(`• ${fechaCorta(x.fecha)} — ${pesos(x.valor)}${x.medios?.some(m => m.medio === 'renovacion') ? ' (renovación)' : ''}`))
+  lineas.push('')
+  lineas.push(`💰 Has pagado: *${pesos(e.pagado)}*`)
+  if (e.saldo > 0) lineas.push(`📌 Te falta: *${pesos(e.saldo)}*`)
+  else lineas.push('🎉 *¡Quedaste a paz y salvo!*')
+  lineas.push('')
+  lineas.push('¡Gracias por tu pago! 🙏')
   return lineas.join('\n')
 }
