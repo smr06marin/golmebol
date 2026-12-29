@@ -548,7 +548,15 @@ export default function PantallaPapel({
   }
 
   const onDatos = (team, fn) => onPapel(p => ({ ...p, [team]: fn(p[team]) }))
-  const setPenales = cambios => onPapel(p => ({ ...p, penales: { ...p.penales, ...cambios } }))
+  // El ganador de los penales sale solo del marcador de la tanda (si quedan iguales, todavía no hay ganador)
+  const setPenales = cambios => onPapel(p => {
+    const nuevo = { ...p.penales, ...cambios }
+    if ('local' in cambios || 'visitante' in cambios) {
+      const l = String(nuevo.local ?? ''), v = String(nuevo.visitante ?? '')
+      nuevo.ganador = l !== '' && v !== '' && Number(l) !== Number(v) ? (Number(l) > Number(v) ? 'local' : 'visitante') : ''
+    }
+    return { ...p, penales: nuevo }
+  })
   // TIEMPO EXTRA: al cumplirse el tiempo el reloj sigue corriendo ("EXTRA +mm:ss")
   // hasta que se toque IR AL DESCANSO / FINALIZAR.
   const limiteReloj = (duracionMinutos || 0) * 60
@@ -766,13 +774,16 @@ export default function PantallaPapel({
                   <span style={{ fontSize: '.75rem', color: GRIS, maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombreVis}:</span>
                   <input type="number" min="0" inputMode="numeric" value={pen.visitante} onChange={e => setPenales({ visitante: e.target.value })} style={{ width: '48px', textAlign: 'center', border: '1px solid #dadce0', borderRadius: '6px', padding: '5px 6px', fontSize: '.9rem', fontWeight: '800' }}/>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '.75rem', color: GRIS }}>Ganador:</span>
-                  {[['local', nombreLocal], ['visitante', nombreVis]].map(([clave, nom]) => (
-                    <button key={clave} type="button" onClick={() => setPenales({ ganador: clave })}
-                      style={{ padding: '5px 10px', border: `2px solid ${pen.ganador === clave ? '#1e8e3e' : '#dadce0'}`, borderRadius: '6px', cursor: 'pointer', background: pen.ganador === clave ? '#e6f4ea' : '#fff', color: pen.ganador === clave ? '#1e8e3e' : GRIS, fontSize: '.75rem', fontWeight: pen.ganador === clave ? '800' : '500', maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nom}</button>
-                  ))}
-                </div>
+                {(() => {
+                  const l = String(pen.local ?? ''), v = String(pen.visitante ?? '')
+                  const empate = l !== '' && v !== '' && Number(l) === Number(v)
+                  const gana = pen.ganador === 'local' ? nombreLocal : pen.ganador === 'visitante' ? nombreVis : ''
+                  return (
+                    <span style={{ fontSize: '.85rem', fontWeight: '800', color: gana ? '#1e8e3e' : empate ? '#d93025' : GRIS }}>
+                      {gana ? `🏆 Gana ${gana}` : empate ? 'Los penales no pueden quedar empatados' : 'Escribe los penales de los dos equipos'}
+                    </span>
+                  )
+                })()}
               </>
             )}
           </div>

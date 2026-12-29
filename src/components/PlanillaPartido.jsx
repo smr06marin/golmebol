@@ -679,6 +679,12 @@ export default function PlanillaPartido({ partido, onClose, onGuardarResultado, 
   const [penalesGanador,   setPenalesGanador]   = useState('')
   const [penalesLocal,     setPenalesLocal]     = useState('')
   const [penalesVisitante, setPenalesVisitante] = useState('')
+  // El ganador de los penales sale solo del marcador de la tanda
+  const cambiarPenales = (l, v, cual) => {
+    if (cual === 'local') setPenalesLocal(l); else setPenalesVisitante(v)
+    const a = String(l ?? ''), b = String(v ?? '')
+    setPenalesGanador(a !== '' && b !== '' && Number(a) !== Number(b) ? (Number(a) > Number(b) ? 'local' : 'visitante') : '')
+  }
 
   const [colorLocal,     setColorLocal]     = useState('#1a3a8a')
   const [colorVisitante, setColorVisitante] = useState('#d93025')
@@ -2842,18 +2848,16 @@ export default function PlanillaPartido({ partido, onClose, onGuardarResultado, 
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontSize: '.75rem', color: '#5f6368' }}>{partido.home?.name}:</span>
-                  <input type="number" min="0" value={penalesLocal} onChange={e => setPenalesLocal(e.target.value)} style={{ width: '40px', textAlign: 'center', border: '1px solid #dadce0', borderRadius: '6px', padding: '3px 6px', fontSize: '.85rem', fontWeight: '700' }}/>
+                  <input type="number" min="0" value={penalesLocal} onChange={e => cambiarPenales(e.target.value, penalesVisitante, 'local')} style={{ width: '40px', textAlign: 'center', border: '1px solid #dadce0', borderRadius: '6px', padding: '3px 6px', fontSize: '.85rem', fontWeight: '700' }}/>
                 </div>
                 <span style={{ fontWeight: '700', color: '#5f6368' }}>—</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontSize: '.75rem', color: '#5f6368' }}>{partido.away?.name}:</span>
-                  <input type="number" min="0" value={penalesVisitante} onChange={e => setPenalesVisitante(e.target.value)} style={{ width: '40px', textAlign: 'center', border: '1px solid #dadce0', borderRadius: '6px', padding: '3px 6px', fontSize: '.85rem', fontWeight: '700' }}/>
+                  <input type="number" min="0" value={penalesVisitante} onChange={e => cambiarPenales(penalesLocal, e.target.value, 'visitante')} style={{ width: '40px', textAlign: 'center', border: '1px solid #dadce0', borderRadius: '6px', padding: '3px 6px', fontSize: '.85rem', fontWeight: '700' }}/>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                  <span style={{ fontSize: '.75rem', color: '#5f6368' }}>Ganador:</span>
-                  <button onClick={() => setPenalesGanador('local')} style={{ padding: '4px 10px', border: `2px solid ${penalesGanador === 'local' ? '#1e8e3e' : '#dadce0'}`, borderRadius: '6px', cursor: 'pointer', background: penalesGanador === 'local' ? '#e6f4ea' : '#fff', color: penalesGanador === 'local' ? '#1e8e3e' : '#5f6368', fontSize: '.75rem', fontWeight: penalesGanador === 'local' ? '700' : '400' }}>{partido.home?.name}</button>
-                  <button onClick={() => setPenalesGanador('visitante')} style={{ padding: '4px 10px', border: `2px solid ${penalesGanador === 'visitante' ? '#1e8e3e' : '#dadce0'}`, borderRadius: '6px', cursor: 'pointer', background: penalesGanador === 'visitante' ? '#e6f4ea' : '#fff', color: penalesGanador === 'visitante' ? '#1e8e3e' : '#5f6368', fontSize: '.75rem', fontWeight: penalesGanador === 'visitante' ? '700' : '400' }}>{partido.away?.name}</button>
-                </div>
+                <span style={{ fontSize: '.8rem', fontWeight: '700', color: penalesGanador ? '#1e8e3e' : (penalesLocal !== '' && penalesVisitante !== '' && Number(penalesLocal) === Number(penalesVisitante)) ? '#d93025' : '#5f6368' }}>
+                  {penalesGanador ? `🏆 Gana ${penalesGanador === 'local' ? partido.home?.name : partido.away?.name}` : (penalesLocal !== '' && penalesVisitante !== '' && Number(penalesLocal) === Number(penalesVisitante)) ? 'Los penales no pueden quedar empatados' : 'Escribe los penales de los dos equipos'}
+                </span>
               </>
             )}
             <div style={{ marginLeft: 'auto', fontSize: '.7rem', color: '#9aa0a6' }}>💡 <b>Doble click</b> para borrar · Goles/faltas: doble click en el último para eliminar, o en la casilla vacía para agregar a mano</div>
