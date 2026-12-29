@@ -488,6 +488,11 @@ export default function JugadorPublicoPage() {
                 <span style={{ display: 'block', color: '#fff' }}>{nombre1}</span>
                 {nombre2 && <span style={{ display: 'block', color: LIMA }}>{nombre2}</span>}
               </h1>
+              {jugador.apodo && (
+                <div style={{ marginTop: 8, fontFamily: FD, fontSize: 'clamp(1.15rem, 5.4vw, 1.5rem)', letterSpacing: '.02em', color: '#fff', opacity: .92, overflowWrap: 'anywhere' }}>
+                  “{jugador.apodo}”
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
                 {posicion && <span style={{ fontSize: '.7rem', fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: '#10160a', background: LIMA, borderRadius: 6, padding: '4px 9px' }}>{posicion}</span>}
                 {top10 && (

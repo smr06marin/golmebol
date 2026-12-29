@@ -176,6 +176,12 @@ export function derivarFaltasYTarjetas(match) {
   return { ...r, mostrarFaltas: !sinFaltas && hayFaltas }
 }
 
+// Apodos: la transmisión y la portada le pegan al partido `apodos` ({ playerId: 'Daniel "El Toro"' },
+// ver lib/apodosEnVivo). Si el jugador tiene apodo sale así; si no, el nombre de la planilla.
+// `jugadorBase` guarda el nombre de la planilla para las claves de los avisos (que no cambien
+// cuando llega el apodo y no se repita un aviso de gol o tarjeta).
+const conApodo = (match, id, nombre) => (id && match?.apodos?.[id]) || nombre
+
 // Lista de goles (jugador + número de camiseta + minuto) del partido, sacada
 // del mismo snapshot que ya se sincroniza en vivo — para el detalle al tocar un
 // partido en vivo y para las gráficas de la transmisión.
@@ -195,7 +201,7 @@ export function extraerGoles(match) {
       const arr = e.team === 'local' ? snap.jugadoresLocal : snap.jugadoresVisitante
       const porId = e.jugadorId ? (arr || []).find(j => j.id === e.jugadorId) : null
       return {
-        equipo: e.team, jugador: e.jugadorNombre || 'Jugador', numero: String(e.numero ?? porId?.numero ?? '').trim(),
+        equipo: e.team, jugador: conApodo(match, e.jugadorId, e.jugadorNombre || 'Jugador'), jugadorBase: e.jugadorNombre || 'Jugador', numero: String(e.numero ?? porId?.numero ?? '').trim(),
         minuto: e.minuto || null, periodo: e.periodo || 1,
         jugadorId: e.jugadorId || null, foto: porId?.photo_face_url || porId?.photo_url || null,
       }
@@ -205,11 +211,11 @@ export function extraerGoles(match) {
     const buscarNombre = (arr, numero) => buscarJug(arr, numero)?.nombre || 'Jugador'
     ;(snap.golesLocal || []).filter(Boolean).forEach(g => {
       const j = buscarJug(snap.jugadoresLocal, g.numero)
-      goles.push({ equipo: 'local', jugador: buscarNombre(snap.jugadoresLocal, g.numero), numero: String(g.numero ?? '').trim(), minuto: g.minuto || null, periodo: g.periodo || 1, jugadorId: j?.id || null, foto: j?.photo_face_url || j?.photo_url || null })
+      goles.push({ equipo: 'local', jugador: conApodo(match, j?.id, buscarNombre(snap.jugadoresLocal, g.numero)), jugadorBase: buscarNombre(snap.jugadoresLocal, g.numero), numero: String(g.numero ?? '').trim(), minuto: g.minuto || null, periodo: g.periodo || 1, jugadorId: j?.id || null, foto: j?.photo_face_url || j?.photo_url || null })
     })
     ;(snap.golesVisitante || []).filter(Boolean).forEach(g => {
       const j = buscarJug(snap.jugadoresVisitante, g.numero)
-      goles.push({ equipo: 'visitante', jugador: buscarNombre(snap.jugadoresVisitante, g.numero), numero: String(g.numero ?? '').trim(), minuto: g.minuto || null, periodo: g.periodo || 1, jugadorId: j?.id || null, foto: j?.photo_face_url || j?.photo_url || null })
+      goles.push({ equipo: 'visitante', jugador: conApodo(match, j?.id, buscarNombre(snap.jugadoresVisitante, g.numero)), jugadorBase: buscarNombre(snap.jugadoresVisitante, g.numero), numero: String(g.numero ?? '').trim(), minuto: g.minuto || null, periodo: g.periodo || 1, jugadorId: j?.id || null, foto: j?.photo_face_url || j?.photo_url || null })
     })
   }
   // `duracion` = minutos de un tiempo: el tablero lo suma a los goles del 2.º tiempo (min 17 del 2T = 37').
@@ -283,7 +289,7 @@ export function extraerJugadores(match) {
   const numeroDe = j => parseInt(j.numero, 10)
   const limpiar = arr => (arr || [])
     .filter(j => (j?.nombre || '').trim() && String(j?.numero ?? '').trim() !== '')
-    .map(j => ({ numero: String(j.numero).trim(), nombre: j.nombre }))
+    .map(j => ({ numero: String(j.numero).trim(), nombre: conApodo(match, j.id, j.nombre) }))
     .sort((a, b) => {
       const na = numeroDe(a), nb = numeroDe(b)
       if (Number.isNaN(na) && Number.isNaN(nb)) return 0
@@ -313,16 +319,17 @@ export function extraerTarjetas(match) {
   let tarjetas = []
   if (tipo === 'rapida') {
     tarjetas = (snap.eventos || []).filter(e => TIPOS_TARJETA[e.tipo]).map(e => ({
-      equipo: e.team, jugador: e.jugadorNombre || 'Jugador', color: TIPOS_TARJETA[e.tipo], minuto: e.minuto || null, periodo: e.periodo || 1,
+      equipo: e.team, jugador: conApodo(match, e.jugadorId, e.jugadorNombre || 'Jugador'), jugadorBase: e.jugadorNombre || 'Jugador', color: TIPOS_TARJETA[e.tipo], minuto: e.minuto || null, periodo: e.periodo || 1,
       numero: String(e.numero ?? '').trim(),
     }))
   } else {
     const extraerDe = (jugs, equipo) => (jugs || []).forEach(j => {
-      const nombre = j.nombre || (j.numero ? `#${j.numero}` : 'Jugador')
+      const base = j.nombre || (j.numero ? `#${j.numero}` : 'Jugador')
+      const nombre = conApodo(match, j.id, base)
       const numero = String(j.numero ?? '').trim()
-      if (j.amarilla) tarjetas.push({ equipo, jugador: nombre, color: 'amarilla', minuto: typeof j.amarilla === 'string' ? j.amarilla : null, periodo: 1, numero })
-      if (j.azul)     tarjetas.push({ equipo, jugador: nombre, color: 'azul',     minuto: typeof j.azul === 'string' ? j.azul : null, periodo: 1, numero })
-      if (j.roja)     tarjetas.push({ equipo, jugador: nombre, color: 'roja',     minuto: typeof j.roja === 'string' ? j.roja : null, periodo: 1, numero })
+      if (j.amarilla) tarjetas.push({ equipo, jugador: nombre, jugadorBase: base, color: 'amarilla', minuto: typeof j.amarilla === 'string' ? j.amarilla : null, periodo: 1, numero })
+      if (j.azul)     tarjetas.push({ equipo, jugador: nombre, jugadorBase: base, color: 'azul',     minuto: typeof j.azul === 'string' ? j.azul : null, periodo: 1, numero })
+      if (j.roja)     tarjetas.push({ equipo, jugador: nombre, jugadorBase: base, color: 'roja',     minuto: typeof j.roja === 'string' ? j.roja : null, periodo: 1, numero })
     })
     extraerDe(snap.jugadoresLocal, 'local')
     extraerDe(snap.jugadoresVisitante, 'visitante')

@@ -16,7 +16,7 @@ const TARJETAS = {
   roja:     { nombre: 'TARJETA ROJA',     color: '#e5433d' },
 }
 
-const claveTarjeta = t => `${t.equipo}|${t.numero}|${t.jugador}|${t.color}|${t.periodo}|${t.minuto}`
+const claveTarjeta = t => `${t.equipo}|${t.numero}|${t.jugadorBase ?? t.jugador}|${t.color}|${t.periodo}|${t.minuto}`
 const contar = lista => lista.reduce((acc, t) => { const k = claveTarjeta(t); acc[k] = (acc[k] || 0) + 1; return acc }, {})
 const mismas = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every(k => a[k] === b[k]) }
 

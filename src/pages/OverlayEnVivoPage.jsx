@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { derivarEnVivo, extraerGoles, duracionPeriodo, derivarColoresUniforme, derivarFaltasYTarjetas, buscarPartidoHermano, marcadorGlobal, partidoActivoDeStream, marcadorTransmision } from '../lib/liveMatch'
+import { useApodosEnVivo } from '../lib/apodosEnVivo'
 import { tablasConVivo, gruposConVivo } from '../lib/torneoTablas'
 import { useTablasBase } from '../lib/useTablasBase'
 import { useLogosTorneos } from '../lib/useLogosTorneos'
@@ -137,6 +138,8 @@ export default function OverlayEnVivoPage() {
 
   const [siteConfig, setSiteConfig] = useState(null)
   const [matchesVivoRaw, setMatchesVivoRaw] = useState([])
+  // Primer nombre + "apodo" de cada jugador en vivo (goles, tarjetas, nómina)
+  const apodos = useApodosEnVivo(matchesVivoRaw)
   const [hermanosVivo, setHermanosVivo] = useState([])
   const [patrocinadorMostrando, setPatrocinadorMostrando] = useState(null)
   const [repeticionDisparo, setRepeticionDisparo] = useState(null)
@@ -204,13 +207,13 @@ export default function OverlayEnVivoPage() {
 
   const partidosVivo = useMemo(() => {
     void tick
-    return matchesVivoRaw.map(m => ({ ...m, vivo: derivarEnVivo(m), colores: derivarColoresUniforme(m), detalle: derivarFaltasYTarjetas(m) })).filter(m => m.vivo).map(m => {
+    return matchesVivoRaw.map(m => ({ ...m, apodos, vivo: derivarEnVivo(m), colores: derivarColoresUniforme(m), detalle: derivarFaltasYTarjetas(m) })).filter(m => m.vivo).map(m => {
       if (!m.fase || m.fase === 'grupo') return m
       const hermano = buscarPartidoHermano(m, hermanosVivo)
       if (!hermano) return m
       return { ...m, hermano, global: marcadorGlobal(m, hermano) }
     })
-  }, [matchesVivoRaw, hermanosVivo, tick])
+  }, [matchesVivoRaw, hermanosVivo, tick, apodos])
 
   const stream = useMemo(() => (
     (Array.isArray(siteConfig?.en_vivo_streams) ? siteConfig.en_vivo_streams : []).find(s => String(s.id) === String(streamId)) || null

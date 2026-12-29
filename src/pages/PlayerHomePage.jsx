@@ -13,6 +13,7 @@ import { useMediaJugador } from '../lib/mediaJugador'
 import { abrirSeccion } from '../components/jugador/juegoEstilo'
 import ColeccionTarjetas from '../components/card/ColeccionTarjetas'
 import InicioJugador from '../components/jugador/InicioJugador'
+import ApodoJugador from '../components/jugador/ApodoJugador'
 import { obtenerAgregado, misPuestos } from '../lib/rankingsJugadores'
 import { calcularNovedades } from '../lib/novedadesJugador'
 import { arteDe, NOMBRE_NIVEL, poligonoCss } from '../components/card/designs/cardArte'
@@ -997,6 +998,8 @@ export default function PlayerHomePage() {
             onFotoSubida={(campo, url) => setPlayer(p => ({ ...p, [campo]: url, [campo === 'photo_url' ? 'foto_cambiar_tarjeta' : 'foto_cambiar_perfil']: false }))}
             onAbrirRanking={abrirRanking}
           />
+
+          <ApodoJugador player={player} onGuardado={apodo => setPlayer(p => ({ ...p, apodo }))}/>
 
           {PREDIX_ACTIVO && (
           <TarjetaPanel icono={Target} titulo="Predix">

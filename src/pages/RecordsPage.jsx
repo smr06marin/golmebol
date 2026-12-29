@@ -453,8 +453,14 @@ function BuscadorSimple({ onClose }) {
     if (texto.length < 2) { setJugadores([]); setEquipos([]); return }
     setBuscando(true)
     const t = setTimeout(async () => {
+      // Busca por nombre completo y por apodo (en lo público `name` ya trae el apodo)
+      const patron = `"%${texto.replace(/[,()*%"\\]/g, ' ')}%"`
+      const buscarJugadores = async () => {
+        const r = await supabase.from('players_publico').select('id, name, photo_face_url, photo_url').or(`nombre_completo.ilike.${patron},apodo.ilike.${patron}`).limit(8)
+        return r.error ? supabase.from('players_publico').select('id, name, photo_face_url, photo_url').ilike('name', `%${texto}%`).limit(8) : r
+      }
       const [{ data: js }, { data: es }] = await Promise.all([
-        supabase.from('players_publico').select('id, name, photo_face_url, photo_url').ilike('name', `%${texto}%`).limit(8),
+        buscarJugadores(),
         supabase.from('teams').select('id, name, logo_url').ilike('name', `%${texto}%`).limit(8),
       ])
       setJugadores(js || [])

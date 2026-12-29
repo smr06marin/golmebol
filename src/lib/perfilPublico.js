@@ -175,9 +175,12 @@ export function calcularArquero(stats, jugador, penales) {
 
 // ── JUGADOR ─────────────────────────────────────────────────────────────────
 export async function cargarJugadorPublico(id) {
-  const { data: jug, error } = await supabase.from('players_publico').select(COLS_JUGADOR).eq('id', id).maybeSingle()
+  // En lo público `name` sale como Primer nombre "Apodo"; el perfil muestra el nombre completo y el apodo aparte.
+  let { data: jug, error } = await supabase.from('players_publico').select(`${COLS_JUGADOR}, nombre_completo, apodo`).eq('id', id).maybeSingle()
+  if (error) ({ data: jug, error } = await supabase.from('players_publico').select(COLS_JUGADOR).eq('id', id).maybeSingle())
   if (error) throw error
   if (!jug) return { jugador: null }
+  if (jug.nombre_completo) jug = { ...jug, name: jug.nombre_completo }
 
   const [rStats, rLogros, rPen] = await Promise.all([
     supabase.from('player_match_stats')

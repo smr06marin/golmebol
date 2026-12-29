@@ -7,6 +7,7 @@ import PatrocinadoresFranja from '../components/PatrocinadoresFranja'
 import { digitosWhatsapp } from '../lib/telefonoCo'
 import { supabase } from '../lib/supabase'
 import { derivarEnVivo, extraerGoles, extraerTarjetas, buscarPartidoHermano, marcadorGlobal, derivarColoresUniforme, derivarFaltasYTarjetas, streamTieneMarcador, partidoActivoDeStream, emparejarStreamsPartidos, linkSocialVigente } from '../lib/liveMatch'
+import { useApodosEnVivo } from '../lib/apodosEnVivo'
 import { registrarVisita } from '../lib/visitas'
 import { usePresenciaSitio } from '../lib/presenciaSitio'
 import { useIntervaloVisible } from '../lib/useIntervaloVisible'
@@ -370,6 +371,8 @@ export default function LandingPage({ modo = 'inicio' }) {
   const [torneosCargados, setTorneosCargados] = useState(() => !!leerCacheRapido('landing_torneos'))
   const [visitasHoy, setVisitasHoy] = useState({}) // { [torneo_id]: cantidad de visitas hoy }
   const [matchesVivoRaw, setMatchesVivoRaw] = useState([])
+  // Primer nombre + "apodo" de cada jugador en vivo (goles, tarjetas, nómina)
+  const apodos = useApodosEnVivo(matchesVivoRaw)
   const [avisoSinVivo, setAvisoSinVivo] = useState(false) // aviso grande "no hay partidos en vivo" (se quita solo a los 5 s)
   const [senalVivo, setSenalVivo] = useState(0) // sube cada vez que tocan "VER EN VIVO": la lista de partidos salta al filtro En vivo
   const [detalleVivoId,  setDetalleVivoId]  = useState(null) // id del partido en vivo que se está viendo en detalle (goles/tarjetas)
@@ -472,7 +475,7 @@ export default function LandingPage({ modo = 'inicio' }) {
 
   const partidosVivo = useMemo(() => {
     void tick
-    return matchesVivoRaw.map(m => ({ ...m, vivo: derivarEnVivo(m), colores: derivarColoresUniforme(m), detalle: derivarFaltasYTarjetas(m) })).filter(m => m.vivo).map(m => {
+    return matchesVivoRaw.map(m => ({ ...m, apodos, vivo: derivarEnVivo(m), colores: derivarColoresUniforme(m), detalle: derivarFaltasYTarjetas(m) })).filter(m => m.vivo).map(m => {
       if (!m.fase || m.fase === 'grupo') return m
       const hermano = buscarPartidoHermano(m, hermanosVivo)
       if (!hermano) return m
@@ -481,7 +484,7 @@ export default function LandingPage({ modo = 'inicio' }) {
       const idaVisitante = invertido ? (hermano.home_score || 0) : (hermano.away_score || 0)
       return { ...m, hermano, idaLocal, idaVisitante, global: marcadorGlobal(m, hermano) }
     })
-  }, [matchesVivoRaw, hermanosVivo, tick])
+  }, [matchesVivoRaw, hermanosVivo, tick, apodos])
 
   // Transmisiones en vivo activas — puede haber varias a la vez (por ejemplo
   // si hay varios partidos jugándose a la misma hora en canchas distintas),

@@ -16,7 +16,7 @@ import { EnVivoEstilos, Escudo, textoContraste } from './enVivoUI'
 const DURACION_MS = 8000
 const FOTO_SEG = 6 // la foto del goleador se ve 6 segundos (dentro de los 8 del aviso)
 
-const claveGol = g => `${g.equipo}|${g.numero}|${g.jugador}|${g.periodo}|${g.minuto}`
+const claveGol = g => `${g.equipo}|${g.numero}|${g.jugadorBase ?? g.jugador}|${g.periodo}|${g.minuto}`
 const contar = goles => goles.reduce((acc, g) => { const k = claveGol(g); acc[k] = (acc[k] || 0) + 1; return acc }, {})
 const mismas = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every(k => a[k] === b[k]) }
 
