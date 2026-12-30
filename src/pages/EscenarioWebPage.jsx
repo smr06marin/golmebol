@@ -382,6 +382,7 @@ function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha, fotosCa
               <button key={c.slug} type="button" onClick={() => onElegir(c.slug)}
                 style={{ position: 'relative', aspectRatio: '16 / 9', border: 'none', padding: 0, cursor: 'pointer', overflow: 'hidden', background: C.card,
                   outline: act ? `4px solid ${C.verde2}` : 'none', outlineOffset: -4, boxShadow: act ? 'inset 0 0 24px rgba(167,255,58,.45)' : 'none' }}>
+                {fotosCancha.__ref?.includes(claveFoto(c)) && <span style={{ position: 'absolute', top: 5, right: 6, zIndex: 1, fontSize: '.55rem', fontWeight: 700, color: 'rgba(255,255,255,.75)' }}>Imagen de referencia</span>}
                 {foto && <img src={foto} alt={nombreModalidad(c)} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: act ? 'none' : 'brightness(.62)', transition: 'filter .35s ease' }}/>}
                 <span style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', background: act ? C.verde2 : 'rgba(4,14,9,.82)', border: act ? 'none' : '1.5px solid rgba(255,255,255,.4)', borderRadius: 10, padding: '5px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                   <span style={{ display: 'block', fontFamily: FD, fontWeight: 900, fontSize: '1rem', lineHeight: 1, color: act ? '#04100a' : '#fff', textTransform: 'uppercase' }}>{nombreModalidad(c)}</span>
@@ -431,7 +432,6 @@ function SelectorDia({ dias, fecha, onFecha }) {
   const elegido = new Date(fecha + 'T12:00:00')
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1)
   const mesTxt = cap(elegido.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }))
-  const largo = cap(elegido.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }))
   useEffect(() => {
     // el día escogido siempre queda a la vista
     const b = tira.current?.querySelector(`[data-dia="${fecha}"]`)
@@ -439,7 +439,7 @@ function SelectorDia({ dias, fecha, onFecha }) {
   }, [fecha])
   return (
     <div>
-      <PasoTitulo n={1} texto="Escoge el día" extra={mesTxt}/>
+      <PasoTitulo n={1} texto="Día" extra={mesTxt}/>
       <div ref={tira} style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '10px -18px 0', padding: '0 18px 4px', scrollbarWidth: 'none' }}>
         {dias.map((d, k) => {
           const act = d.iso === fecha
@@ -462,9 +462,6 @@ function SelectorDia({ dias, fecha, onFecha }) {
             onChange={e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) onFecha(e.target.value) }}
             style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }}/>
         </label>
-      </div>
-      <div style={{ marginTop: 8, fontSize: '.9rem', fontWeight: 700, color: C.texto }}>
-        <CalendarDays size={15} color={C.verde} style={{ verticalAlign: '-2px', marginRight: 6 }}/>{largo}
       </div>
     </div>
   )
@@ -578,13 +575,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const variasCanchas = canchas.length > 1
   const libresSel = libresPorCancha[cancha] || 0
   let guia = null
-  if (zona === 'dia') guia = { clave: 'dia', paso: 1, texto: 'Escoge el día que quieres jugar' }
-  else if (zona === 'cancha' && variasCanchas) guia = { clave: 'cancha', paso: 2, texto: 'Toca la cancha que quieres' }
+  if (zona === 'dia') guia = { clave: 'dia', paso: 1, texto: 'Escoge el día' }
+  else if (zona === 'cancha' && variasCanchas) guia = { clave: 'cancha', paso: 2, texto: 'Toca la cancha' }
   else if (zona === 'hora' || zona === 'cancha') guia = libresSel > 0
-    ? { clave: 'hora', paso: variasCanchas ? 3 : 2, texto: 'Toca una hora LIBRE y confirma tu reserva' }
-    : { clave: 'hora0', paso: variasCanchas ? 3 : 2, texto: 'Ese día está lleno, prueba otro día' }
-  else if (zona === 'flyer') guia = { clave: 'flyer', texto: 'Comparte los horarios en tus redes' }
-  else if (zona === 'mundo') guia = { clave: 'mundo', texto: 'Baja despacio y te llevo a la cancha' }
+    ? { clave: 'hora', paso: variasCanchas ? 3 : 2, texto: 'Toca una hora libre' }
+    : { clave: 'hora0', paso: variasCanchas ? 3 : 2, texto: 'Lleno, prueba otro día' }
+  else if (zona === 'flyer') guia = { clave: 'flyer', texto: 'Compártelo en tus redes' }
+  else if (zona === 'mundo') guia = { clave: 'mundo', texto: 'Así llegas' }
   const libresHoy = useMemo(() => libresDelDia(escenario, canchas, reservas, todayStr()).reduce((n, x) => n + x.horas.length, 0), [escenario, canchas, reservas])
 
   async function descargarFlyer() {
@@ -635,17 +632,11 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           {/* barra superior */}
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 14px 0' }}>
             {logoUrl ? <img src={logoUrl} alt={nombre} style={{ height: 46, width: 'auto', filter: 'drop-shadow(0 4px 10px rgba(0,0,0,.6))' }}/> : <span style={{ fontFamily: FB, fontWeight: 900, fontStyle: 'italic' }}>EL GOL</span>}
-            <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              style={{ height: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: '#fff', color: '#04100a', fontFamily: FB, fontWeight: 800, fontSize: '1.05rem', cursor: 'pointer' }}>Reservar</button>
           </div>
 
           {/* centro */}
           <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 12px 0' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(8px)', color: '#fff', borderRadius: 999, padding: '7px 14px', fontFamily: FB, fontWeight: 700, fontSize: '.9rem' }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.verde, animation: 'gmWebLatido 1.8s infinite' }}/>
-              {libresHoy > 0 ? `${libresHoy} horarios libres hoy · reserva ya` : 'Reserva para otro día'}
-            </div>
-            <h1 aria-label={nombre} style={{ margin: '14px 0 0', fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(5.6rem, 33vw, 10rem)', lineHeight: .82, letterSpacing: '-.02em', color: '#fff', textShadow: '0 10px 40px rgba(0,0,0,.55)', whiteSpace: 'nowrap' }}>
+            <h1 aria-label={nombre} style={{ margin: 0, fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(5.6rem, 33vw, 10rem)', lineHeight: .82, letterSpacing: '-.02em', color: '#fff', textShadow: '0 10px 40px rgba(0,0,0,.55)', whiteSpace: 'nowrap' }}>
               EL G<span aria-hidden="true" style={{ display: 'inline-block', width: '.74em', height: '.74em', margin: '0 .015em', verticalAlign: '-.02em', filter: 'drop-shadow(0 12px 18px rgba(0,0,0,.55))' }}><BalonReal/></span>L
             </h1>
             <div style={{ marginTop: 14, fontFamily: FB, fontWeight: 700, letterSpacing: '.34em', fontSize: '.95rem', color: '#e8f5ec', paddingLeft: '.34em' }}>COMPLEJO DEPORTIVO</div>
@@ -662,12 +653,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
                 </div>
               ))}
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-              <span style={{ fontFamily: FB, fontStyle: 'italic', fontWeight: 900, fontSize: '1.7rem', color: '#fff' }}>TODOS LOS DÍAS</span>
-              <span style={{ color: C.texto2, fontWeight: 600, fontSize: '.95rem' }}>{escenario?.city ? escenario.city.charAt(0) + escenario.city.slice(1).toLowerCase() : 'Armenia'} · Quindío</span>
-            </div>
             <button type="button" onClick={() => dispoRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              style={{ marginTop: 12, width: '100%', height: 60, borderRadius: 999, border: 'none', background: C.verde, color: '#04100a', fontFamily: FB, fontWeight: 800, fontSize: '1.3rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', boxShadow: '0 12px 30px rgba(43,212,108,.35)' }}>
+              style={{ marginTop: 14, width: '100%', height: 60, borderRadius: 999, border: 'none', background: C.verde, color: '#04100a', fontFamily: FB, fontWeight: 800, fontSize: '1.3rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, cursor: 'pointer', boxShadow: '0 12px 30px rgba(43,212,108,.35)' }}>
               Reservar cancha <ChevronRight size={24}/>
             </button>
           </div>
@@ -676,17 +663,16 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
 
       {/* ── Disponibilidad ── */}
       <section ref={dispoRef} style={sec}>
-        <div style={{ fontFamily: FB, fontWeight: 800, color: C.verde, letterSpacing: '.2em', fontSize: '.85rem' }}>RESERVA EN SEGUNDOS</div>
-        <h2 style={{ ...titulo, fontSize: '2.6rem', marginTop: 4 }}>Horarios disponibles</h2>
+        <h2 style={{ ...titulo, fontSize: '2.6rem' }}>Reserva</h2>
 
         {/* Paso 1: el día — se puede reservar hasta un mes adelante, o cualquier fecha con "Otra fecha" */}
         <div ref={pasoDia}><SelectorDia dias={dias} fecha={fecha} onFecha={setFecha}/></div>
 
         <div ref={pasoCancha}>
-        {variasCanchas && <PasoTitulo n={2} texto="Escoge la cancha"/>}
+        {variasCanchas && <PasoTitulo n={2} texto="Cancha"/>}
         <div style={{ height: 10 }}/>
         {fotos?.mapa && canchas.length > 0 && (
-          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha} fotosCancha={fotos.cancha}/>
+          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha} fotosCancha={{ ...fotos.cancha, __ref: fotos.referencia }}/>
         )}
         {canchaActual && (
           <div style={{ marginTop: 12 }}>
@@ -699,7 +685,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
             </div>
           </div>
         )}
-        {canchas.length > 1 && (
+        {canchas.length > 1 && !fotos?.mapa && (
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(${canchas.length > 3 ? 2 : canchas.length}, 1fr)`, gap: 6, marginTop: 14, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
             {canchas.map(c => {
               const act = c.slug === cancha
@@ -713,7 +699,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </div>
 
         <div ref={pasoHora}>
-        <PasoTitulo n={variasCanchas ? 3 : 2} texto="Toca una hora libre"/>
+        <PasoTitulo n={variasCanchas ? 3 : 2} texto="Hora"/>
         {cargando && !escenario ? (
           <div style={{ marginTop: 18, color: C.muted, textAlign: 'center' }}>Cargando horarios…</div>
         ) : (
@@ -740,20 +726,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
             })}
           </div>
         )}
-        <div style={{ marginTop: 10, color: C.muted, fontSize: '.82rem' }}>Toca un horario libre para reservarlo. Se confirma por WhatsApp con la cancha.{canchaActual?.permite_rival ? ' ¿Solo tienes tu equipo? Al reservar escoge "Busco rival".' : ''}</div>
         </div>
       </section>
 
       {/* ── Equipos buscando rival ── */}
-      {canchas.some(c => c.permite_rival) && (
+      {buscanRival.length > 0 && (
         <section style={sec}>
-          <div style={{ fontFamily: FB, fontWeight: 800, color: C.ambar, letterSpacing: '.2em', fontSize: '.85rem' }}>¿TIENES EQUIPO Y NO TIENES CON QUIÉN JUGAR?</div>
-          <h2 style={{ ...titulo, fontSize: '2.4rem', marginTop: 4 }}>Buscan rival</h2>
-          {buscanRival.length === 0 ? (
-            <div style={{ marginTop: 14, background: C.card, border: `1px dashed ${C.borde}`, borderRadius: 18, padding: '16px', color: C.texto2, fontSize: '.92rem', lineHeight: 1.5 }}>
-              Ahorita ningún equipo está buscando rival. Si solo tienes tu equipo, escoge un horario libre y al reservar toca <b style={{ color: C.ambar }}>⚔️ No, busco rival</b>: tu equipo sale aquí y en el flyer, y el horario sigue libre hasta que aparezca rival.
-            </div>
-          ) : (
+          <h2 style={{ ...titulo, fontSize: '2.4rem' }}>Buscan rival</h2>
             <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
               {buscanRival.map(rv => {
                 const c = canchas.find(x => x.slug === rv.cancha)
@@ -773,48 +752,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
                 )
               })}
             </div>
-          )}
         </section>
       )}
-
-      {/* ── Canchas ── */}
-      <section style={sec}>
-        <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Nuestras canchas</h2>
-        <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
-          {canchas.map(c => fotos?.cancha?.[claveFoto(c)] ? (
-            <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
-              style={{ position: 'relative', display: 'block', width: '100%', aspectRatio: '16 / 10', borderRadius: 20, overflow: 'hidden', border: `1px solid ${C.borde}`, padding: 0, cursor: 'pointer', textAlign: 'left', background: C.card }}>
-              <img src={fotos.cancha[claveFoto(c)]} alt={c.nombre} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}/>
-              {fotos.referencia?.includes(claveFoto(c)) && <span style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(0,0,0,.55)', color: 'rgba(255,255,255,.85)', borderRadius: 999, padding: '3px 9px', fontSize: '.66rem', fontWeight: 700 }}>Imagen de referencia</span>}
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(4,14,9,0) 35%, rgba(4,14,9,.92) 100%)' }}/>
-              <div style={{ position: 'absolute', left: 16, right: 16, bottom: 14, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, color: C.texto }}>
-                <div>
-                  <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '2rem', textTransform: 'uppercase', lineHeight: .95 }}>{nombreModalidad(c)}</div>
-                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{superficieTxt(c)} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}{c.hora_apertura != null ? ` · ${horarioCancha(c)}` : ''}</div>
-                </div>
-                <span style={{ background: C.verde2, color: '#04100a', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem', whiteSpace: 'nowrap' }}>Ver horarios</span>
-              </div>
-            </button>
-          ) : (
-            <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
-              style={{ display: 'flex', alignItems: 'center', gap: 14, background: `linear-gradient(120deg, ${C.card}, ${C.bg2})`, border: `1px solid ${C.borde}`, borderRadius: 18, padding: '16px 16px', color: C.texto, cursor: 'pointer', textAlign: 'left' }}>
-              <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{c.deporte === 'voley' ? '🏐' : (numCancha(c) || '⚽')}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(c)}</div>
-                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>{superficieTxt(c)} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
-              </div>
-              <ChevronRight size={22} color={C.verde}/>
-            </button>
-          ))}
-        </div>
-      </section>
 
       {/* ── Flyer para redes ── */}
       <section id="flyer" ref={zonaFlyer} style={sec}>
         <div style={{ background: `radial-gradient(120% 90% at 100% 0%, rgba(167,255,58,.18), transparent 60%), ${C.card}`, border: `1px solid ${C.borde}`, borderRadius: 22, padding: '20px 16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: C.verde2, fontFamily: FB, fontWeight: 800, letterSpacing: '.16em', fontSize: '.82rem' }}><Share2 size={16}/> PARA TUS REDES</div>
-          <h2 style={{ ...titulo, fontSize: '2.1rem', marginTop: 6 }}>Flyer de horarios disponibles</h2>
-          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>Escoge el día y descarga una imagen lista para historias con los horarios libres de cada cancha y los equipos que buscan rival.</div>
+          <h2 style={{ ...titulo, fontSize: '2.1rem', display: 'flex', alignItems: 'center', gap: 10 }}><Share2 size={24} color={C.verde2}/> Flyer para redes</h2>
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '14px -16px 0', padding: '0 16px 4px', scrollbarWidth: 'none' }}>
             {diasFlyer.map(d => {
               const act = d.iso === fechaFlyer
@@ -838,7 +782,6 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       {fotos?.galeria?.length > 0 && (
         <section style={sec}>
           <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Así es El Gol</h2>
-          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6 }}>Canchas sintéticas iluminadas, listas para jugar de noche.</div>
           <Galeria fotos={fotos.galeria}/>
         </section>
       )}

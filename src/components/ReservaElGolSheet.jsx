@@ -92,7 +92,7 @@ export default function ReservaElGolSheet({ escenario, canchas, reservas, cancha
     if (waUrl) window.open(waUrl, '_blank')
   }
 
-  const titulo = paso === 'unirse' && contra ? `Jugar contra ${contra.equipo || 'ellos'}` : paso === 'elegir' ? 'Este horario tiene rival esperando' : `Reservar ${nombreC}`
+  const titulo = paso === 'unirse' && contra ? `Vs ${contra.equipo || 'rival'}` : paso === 'elegir' ? `${rival?.equipo || 'Un equipo'} busca rival` : nombreC
   const sub = paso === 'unirse' && contra
     ? `${nombreCancha(canchas, contra.cancha)} · ${fmtDate(contra.fecha)} · ${rangoTxt(contra.hora, hC)}${canchaObj?.incluye ? ' · ' + canchaObj.incluye : ''}`
     : `${fmtDate(fecha)} · ${rangoTxt(hora, nH)}${precio > 0 ? ' · ' + fmtMoney(precio) : ''}${canchaObj?.incluye ? ' · ' + canchaObj.incluye : ''}`
@@ -114,30 +114,22 @@ export default function ReservaElGolSheet({ escenario, canchas, reservas, cancha
           <div style={{ textAlign: 'center', padding: '22px 0 6px' }}>
             <div style={{ fontSize: '2.6rem' }}>{paso === 'unirse' ? '🤝' : '✅'}</div>
             <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', marginTop: 6 }}>{paso === 'unirse' ? '¡Partido armado!' : buscaRival ? '¡Ya estás buscando rival!' : '¡Reserva enviada!'}</div>
-            <div style={{ color: C.texto2, fontSize: '.92rem', margin: '8px 0 18px', lineHeight: 1.5 }}>
-              {paso === 'unirse' ? 'La cancha les confirma a los dos equipos por WhatsApp.'
-                : buscaRival ? 'Tu equipo ya sale en la página y en el flyer buscando rival. Cuando alguien se una, la cancha te avisa por WhatsApp.'
-                : 'Quedó pendiente de confirmar. La cancha te responde por WhatsApp.'} Si no le diste enviar al mensaje, hazlo.
-            </div>
+            <div style={{ color: C.texto2, fontSize: '.92rem', margin: '8px 0 18px' }}>La cancha te confirma por WhatsApp.</div>
             <button type="button" onClick={onCerrar} style={boton(C.verde)}>Listo</button>
           </div>
         ) : estado === 'ocupado' ? (
           <div style={{ textAlign: 'center', padding: '22px 0 6px' }}>
             <div style={{ fontSize: '2.4rem' }}>😕</div>
             <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.4rem', textTransform: 'uppercase', marginTop: 6 }}>Ese horario se acaba de ocupar</div>
-            <div style={{ color: C.texto2, fontSize: '.92rem', margin: '8px 0 18px' }}>Alguien lo reservó justo antes que tú. Escoge otro horario.</div>
+            <div style={{ height: 16 }}/>
             <button type="button" onClick={onCerrar} style={boton(C.verde)}>Ver otros horarios</button>
           </div>
         ) : estado === 'esperando' ? (
-          <div style={{ textAlign: 'center', padding: '30px 0 16px', color: C.texto2, fontWeight: 700 }}>Guardando… ya casi se abre WhatsApp</div>
+          <div style={{ textAlign: 'center', padding: '30px 0 16px', color: C.texto2, fontWeight: 700 }}>Guardando…</div>
         ) : paso === 'elegir' ? (
           <div style={{ marginTop: 16, display: 'grid', gap: 10 }}>
-            <div style={{ background: 'rgba(255,192,72,.1)', border: `1.5px solid ${C.ambar}`, borderRadius: 16, padding: '14px 16px' }}>
-              <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.3rem', textTransform: 'uppercase', color: C.ambar }}>⚔️ {rival?.equipo || 'Un equipo'} busca rival</div>
-              <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4, lineHeight: 1.45 }}>Si solo tienes tu equipo, juega contra ellos. Si tienes los dos equipos, puedes reservar la cancha completa.</div>
-            </div>
-            <button type="button" onClick={() => { setContra(rival); setPaso('unirse'); setError('') }} style={boton(C.ambar, '#1a1000')}>⚔️ Jugar contra {rival?.equipo || 'ellos'}</button>
-            <button type="button" onClick={() => { setPaso('reservar'); setError('') }} style={{ ...boton('transparent', C.texto), border: `1.5px solid ${C.borde}`, fontSize: '1.05rem' }}>Tengo los dos equipos: reservar</button>
+            <button type="button" onClick={() => { setContra(rival); setPaso('unirse'); setError('') }} style={boton(C.ambar, '#1a1000')}>⚔️ Jugar contra ellos</button>
+            <button type="button" onClick={() => { setPaso('reservar'); setError('') }} style={{ ...boton('transparent', C.texto), border: `1.5px solid ${C.borde}`, fontSize: '1.05rem' }}>Reservar completa</button>
           </div>
         ) : paso === 'unirse' ? (
           <div style={{ marginTop: 6 }}>
@@ -151,7 +143,7 @@ export default function ReservaElGolSheet({ escenario, canchas, reservas, cancha
           <div style={{ marginTop: 6 }}>
             {bloque > 1 ? (
               <div style={{ marginTop: 14, background: 'rgba(43,212,108,.08)', border: `1px solid ${C.borde}`, borderRadius: 14, padding: '10px 14px', color: C.texto2, fontWeight: 700, fontSize: '.9rem' }}>
-                ⏱️ Esta cancha se alquila por {bloque} horas: {rangoTxt(hora, bloque)}
+                ⏱️ {bloque} horas: {rangoTxt(hora, bloque)}
               </div>
             ) : (
               <>
@@ -174,19 +166,15 @@ export default function ReservaElGolSheet({ escenario, canchas, reservas, cancha
               <>
                 <label style={lbl}>¿Tienes los dos equipos?</label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  {[[false, '✅ Sí, tengo rival', 'Reservo la cancha'], [true, '⚔️ No, busco rival', 'Solo tengo mi equipo']].map(([v, t, d]) => (
+                  {[[false, '✅ Sí', ''], [true, '⚔️ Busco rival', '']].map(([v, t, d]) => (
                     <button key={String(v)} type="button" onClick={() => { setBuscaRival(v); setError('') }}
                       style={{ padding: '10px 6px', borderRadius: 14, cursor: 'pointer', textAlign: 'center', border: `1.5px solid ${buscaRival === v ? (v ? C.ambar : C.verde) : C.borde}`, background: buscaRival === v ? (v ? 'rgba(255,192,72,.12)' : 'rgba(43,212,108,.12)') : C.bg2, color: C.texto }}>
                       <div style={{ fontFamily: FB, fontWeight: 800, fontSize: '1rem' }}>{t}</div>
-                      <div style={{ fontSize: '.75rem', color: C.texto2, marginTop: 2 }}>{d}</div>
+                      {d && <div style={{ fontSize: '.75rem', color: C.texto2, marginTop: 2 }}>{d}</div>}
                     </button>
                   ))}
                 </div>
-                {buscaRival && (
-                  <div style={{ marginTop: 8, fontSize: '.82rem', color: C.texto2, background: 'rgba(255,192,72,.08)', borderRadius: 12, padding: '9px 12px', lineHeight: 1.45 }}>
-                    Tu equipo sale publicado <b style={{ color: C.ambar }}>buscando rival</b> en la página y en el flyer. Mientras nadie se una, el horario sigue libre: si un grupo con los dos equipos lo reserva primero, la cancha te avisa por WhatsApp.
-                  </div>
-                )}
+                {buscaRival && <div style={{ marginTop: 8, fontSize: '.82rem', color: C.ambar }}>Sales publicado buscando rival; el horario sigue libre hasta que alguien se una.</div>}
               </>
             )}
             <label style={lbl}>Tu nombre *</label><input value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Tu nombre" style={inp}/>
@@ -196,7 +184,6 @@ export default function ReservaElGolSheet({ escenario, canchas, reservas, cancha
             <a href={wa ? `https://wa.me/${wa}?text=${encodeURIComponent(msgReserva)}` : undefined} target="_blank" rel="noreferrer" onClick={reservar} style={{ ...boton(buscaRival ? C.ambar : C.verde, buscaRival ? '#1a1000' : '#04100a'), marginTop: 18 }}>
               {buscaRival ? '⚔️ Publicar que busco rival' : <><FaWhatsapp size={20}/> Reservar {precio > 0 ? fmtMoney(precio) : ''}</>}
             </a>
-            <div style={{ textAlign: 'center', color: C.muted, fontSize: '.78rem', marginTop: 8 }}>Tu reserva queda guardada y se abre WhatsApp para confirmarla con la cancha.</div>
           </div>
         )}
       </div>
