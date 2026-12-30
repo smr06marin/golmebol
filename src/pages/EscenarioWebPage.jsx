@@ -7,6 +7,7 @@ import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, horasSegui
 import { fmtHora12 } from '../lib/horaHelpers'
 import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
 import MundoUbicacion from '../components/MundoUbicacion'
+import ReservaElGolSheet from '../components/ReservaElGolSheet'
 
 // ── WEB DEL ESCENARIO (golmebol.com/elgol) ──────────────────────────────────
 // Página pública, pensada para el celular: liviana (sin librerías pesadas), con un balón que
@@ -505,6 +506,13 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const [avisoFlyer, setAvisoFlyer] = useState('')
   const dispoRef = useRef(null)
 
+  // Reservar aquí mismo (ventana de abajo), sin salir de la página
+  const [reservando, setReservando] = useState(null) // { cancha, fecha, hora, rival }
+  async function recargarOcupacion() {
+    const { data } = await supabase.rpc('escenario_ocupacion', { p_escenario_id: escenarioId })
+    if (data) setReservas(data)
+  }
+
   useEffect(() => {
     let vivo = true
     Promise.all([
@@ -727,7 +735,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               )
               const base = { borderRadius: 14, padding: '12px 4px', textAlign: 'center', border: `1.5px solid ${rival ? C.ambar : libre ? C.verde : C.borde}`, background: rival ? 'rgba(255,192,72,.12)' : libre ? 'rgba(43,212,108,.10)' : C.bg2, color: libre ? C.texto : C.muted, opacity: libre ? 1 : .6, textDecoration: 'none', display: 'block', transition: 'transform .12s' }
               return libre
-                ? <Link key={h} className="gmw-hora" to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(cancha || '')}&fecha=${fecha}&hora=${encodeURIComponent(h)}${rival ? `&rival=${rival.id}` : ''}`} style={base}>{contenido}</Link>
+                ? <button key={h} type="button" className="gmw-hora" onClick={() => setReservando({ cancha, fecha, hora: h, rival })} style={{ ...base, cursor: 'pointer', fontFamily: 'inherit', width: '100%' }}>{contenido}</button>
                 : <div key={h} style={base}>{contenido}</div>
             })}
           </div>
@@ -753,15 +761,15 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
                 const d = new Date(rv.fecha + 'T12:00:00')
                 const dia = rv.fecha === todayStr() ? 'Hoy' : d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')
                 return (
-                  <Link key={rv.id} to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(rv.cancha)}&fecha=${rv.fecha}&hora=${encodeURIComponent(rv.hora)}&rival=${rv.id}`}
-                    style={{ display: 'flex', alignItems: 'center', gap: 12, background: `linear-gradient(120deg, rgba(255,192,72,.14), ${C.card})`, border: `1.5px solid ${C.ambar}`, borderRadius: 18, padding: '14px 14px', color: C.texto, textDecoration: 'none' }}>
+                  <button key={rv.id} type="button" onClick={() => setReservando({ cancha: rv.cancha, fecha: rv.fecha, hora: rv.hora, rival: rv })}
+                    style={{ width: '100%', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 12, background: `linear-gradient(120deg, rgba(255,192,72,.14), ${C.card})`, border: `1.5px solid ${C.ambar}`, borderRadius: 18, padding: '14px 14px', color: C.texto, textDecoration: 'none' }}>
                     <div style={{ width: 48, height: 48, borderRadius: 14, background: C.ambar, color: '#1a1000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.2rem', flexShrink: 0 }}>VS</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.3rem', textTransform: 'uppercase', lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rv.equipo || 'Un equipo'}</div>
                       <div style={{ color: C.texto2, fontSize: '.86rem', marginTop: 4 }}>{nombreModalidad(c)} · {dia.charAt(0).toUpperCase() + dia.slice(1)} · {horaChip(rv.hora, n)}</div>
                     </div>
                     <span style={{ background: C.ambar, color: '#1a1000', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.88rem', whiteSpace: 'nowrap' }}>Jugar</span>
-                  </Link>
+                  </button>
                 )
               })}
             </div>
@@ -869,7 +877,12 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         </button>
       </div>
 
-      <BalonGuia visible={balonVisible} guia={guia}/>
+      <BalonGuia visible={balonVisible && !reservando} guia={guia}/>
+      {reservando && escenario && (
+        <ReservaElGolSheet key={`${reservando.cancha}-${reservando.fecha}-${reservando.hora}`} escenario={escenario} canchas={canchas} reservas={reservas}
+          cancha={reservando.cancha} fecha={reservando.fecha} hora={reservando.hora} rival={reservando.rival}
+          onCerrar={() => setReservando(null)} onCambio={recargarOcupacion}/>
+      )}
     </div>
   )
 }
