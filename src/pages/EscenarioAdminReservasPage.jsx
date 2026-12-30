@@ -167,6 +167,9 @@ export default function EscenarioAdminReservasPage() {
 
   const pendientes = reservas.filter(r=>r.estado==='pendiente').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))
   const aceptadas = reservas.filter(r=>r.estado==='aceptada').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora)).slice(0,20)
+  // "Busco rival" que se cancelaron porque otro grupo tomó el horario: hay que avisarles
+  const liberados = reservas.filter(r => r.estado === 'cancelada' && r.busca_rival && r.motivo_cancelacion && r.fecha >= todayStr()).sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))
+  const textoRival = r => !r.busca_rival ? '' : r.rival_nombre ? ` · ⚔️ vs ${r.rival_equipo || r.rival_nombre} (${r.rival_nombre}${r.rival_telefono ? ' ' + r.rival_telefono : ''})` : ' · ⚔️ BUSCA RIVAL (el horario sigue libre)'
   const canceladas = reservas.filter(r=>r.estado==='cancelada').sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora)).slice(0,10)
 
   const clientesMap = {}
@@ -213,11 +216,29 @@ export default function EscenarioAdminReservasPage() {
           </div>
         )}
 
+        {liberados.length > 0 && (
+          <div style={{ ...card, border:`1px solid ${S.warn || '#f5a623'}` }}>
+            <div style={{ fontWeight:800, fontSize:'.9rem', marginBottom:'4px' }}>⚔️ Avísales: perdieron el horario</div>
+            <div style={{ fontSize:'.74rem', color:S.muted, marginBottom:'10px' }}>Buscaban rival y otro grupo reservó ese horario completo.</div>
+            {liberados.map(r => {
+              const tel = String(r.telefono || '').replace(/\D/g, '')
+              const msgL = `Hola ${r.nombre}, te escribimos de ${escenario?.name || 'la cancha'}. El horario de ${nombreCancha(canchas, r.cancha)} del ${fmtDate(r.fecha)} a las ${fmtHora12(r.hora)} donde buscabas rival lo reservó otro grupo con los dos equipos. Si quieres, te ayudamos a buscar otro horario.`
+              return (
+                <div key={r.id} style={rowItem}>
+                  <span style={{ fontSize:'.8rem' }}>{fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.equipo || r.nombre} ({r.telefono})</span>
+                  {tel && <a href={`https://wa.me/${tel.length === 10 ? '57' + tel : tel}?text=${encodeURIComponent(msgL)}`} target="_blank" rel="noreferrer"
+                    style={{ padding:'6px 12px', background:'#25D366', borderRadius:'8px', color:'#fff', fontWeight:700, fontSize:'.72rem', textDecoration:'none', whiteSpace:'nowrap' }}>📲 Avisar</a>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
         <div style={card}>
           <div style={{ fontWeight:800, fontSize:'.9rem', marginBottom:'10px' }}>Solicitudes pendientes</div>
           {pendientes.length===0 ? <div style={{ color:S.muted, fontSize:'.8rem' }}>No hay solicitudes pendientes.</div> : pendientes.map(r => (
             <div key={r.id} style={rowItem}>
-              <span style={{ fontSize:'.8rem' }}>{fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.nombre} ({r.telefono}){r.recurrente?' 🔁':''}</span>
+              <span style={{ fontSize:'.8rem' }}>{fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.equipo ? `${r.equipo} · ` : ''}{r.nombre} ({r.telefono}){r.recurrente?' 🔁':''}{textoRival(r)}</span>
               {!soloLectura && (
               <span style={{ display:'flex', gap:'6px' }}>
                 <button onClick={()=>aceptar(r)} disabled={!!procesandoId} style={{ padding:'5px 10px', background:S.cyan, border:'none', borderRadius:'6px', cursor: procesandoId ? 'default' : 'pointer', opacity: procesandoId ? .6 : 1, color:'#000', fontWeight:700, fontSize:'.72rem' }}>{procesandoId===r.id ? '...' : 'Aceptar'}</button>
@@ -234,7 +255,7 @@ export default function EscenarioAdminReservasPage() {
             <div key={r.id} style={{ ...rowItem, flexDirection:'column', alignItems:'stretch', gap:'8px' }}>
               <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'10px' }}>
                 <span style={{ fontSize:'.8rem' }}>
-                  {fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.nombre}
+                  {fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.nombre}{textoRival(r)}
                   {(r.recurrente || r.generada_de_recurrente || r.reserva_fija_id) ? ' 🔁' : ''}
                   {r.aceptada_por_nombre && <span style={{ display:'block', fontSize:'.68rem', color:S.muted, marginTop:'2px' }}>Aceptada por {r.aceptada_por_nombre}</span>}
                 </span>

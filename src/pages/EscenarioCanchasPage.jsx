@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { getHours, slotEstado, todayStr, fmtDate, fmtMoney, precioCancha, nombreCancha, sincronizarReservasFijas, proximosDias, obtenerAccesoEscenario, horasSeguidasLibres, horaFin, intervalosSolapan, fechaLocalStr } from '../lib/escenarioHelpers'
+import { esBuscaRivalAbierto, buscaRivalEn, getHours, slotEstado, todayStr, fmtDate, fmtMoney, precioCancha, nombreCancha, sincronizarReservasFijas, proximosDias, obtenerAccesoEscenario, horasSeguidasLibres, horaFin, intervalosSolapan, fechaLocalStr } from '../lib/escenarioHelpers'
 import { useAuthStore } from '../store/authStore'
 import { leerCopia, guardarCopia } from '../lib/perfilPrevio'
 import { fmtHora12 } from '../lib/horaHelpers'
@@ -134,7 +134,7 @@ function ModalReserva({ escenario, canchas, reservas, horas, cancha, fecha, hora
     setGuardando(true); setError('')
     // Revisión de último momento: que esas horas sigan libres (alguien pudo reservar mientras se llenaba el formulario)
     const { data: actuales } = await supabase.from('escenario_reservas').select('*').eq('escenario_id', escenario.id)
-    const choca = (actuales || []).some(r => r.cancha === cancha && r.fecha === fecha && ocupan(r.estado) && intervalosSolapan(hora, duracion, r.hora, r.duracion))
+    const choca = (actuales || []).some(r => r.cancha === cancha && r.fecha === fecha && ocupan(r.estado) && !esBuscaRivalAbierto(r) && intervalosSolapan(hora, duracion, r.hora, r.duracion))
     if (choca) { setGuardando(false); setError('Ese horario acaba de ocuparse. Cierra esta ventana y elige otro.'); return }
     const { error: errIns } = await supabase.from('escenario_reservas').insert({
       escenario_id: escenario.id, cancha, fecha, hora, duracion,
@@ -149,7 +149,7 @@ function ModalReserva({ escenario, canchas, reservas, horas, cancha, fecha, hora
       for (let i = 1; i <= 8; i++) {
         const d = new Date(fecha + 'T00:00:00'); d.setDate(d.getDate() + 7 * i)
         const f = fechaLocalStr(d)
-        const libre = !(actuales || []).some(r => r.cancha === cancha && r.fecha === f && ocupan(r.estado) && intervalosSolapan(hora, duracion, r.hora, r.duracion))
+        const libre = !(actuales || []).some(r => r.cancha === cancha && r.fecha === f && ocupan(r.estado) && !esBuscaRivalAbierto(r) && intervalosSolapan(hora, duracion, r.hora, r.duracion))
         if (!libre) { saltadas++; continue }
         filas.push({ escenario_id: escenario.id, cancha, fecha: f, hora, duracion, nombre: nombre.trim(), telefono: telefono.trim(), equipo: equipo.trim() || null,
           estado: 'aceptada', pago: 'pendiente', monto, monto_pagado: 0, recurrente: false, generada_de_recurrente: true })
@@ -264,7 +264,7 @@ function ModalGestionar({ reserva, canchas, horas, soloLectura, onClose, onResue
     if (iHora >= 0 && iHora + nH > horas.length) { setError(`Esa hora no sirve: la reserva dura ${nH} ${nH === 1 ? 'hora' : 'horas'} y el lugar cierra antes.`); return }
     const { data: otras } = await supabase.from('escenario_reservas').select('*').eq('escenario_id', reserva.escenario_id)
     const choca = (otras || []).some(r => r.id !== reserva.id && r.cancha === reForm.cancha && r.fecha === reForm.fecha
-      && (r.estado === 'aceptada' || r.estado === 'pendiente' || r.estado === 'mantenimiento') && intervalosSolapan(reForm.hora, reserva.duracion, r.hora, r.duracion))
+      && (r.estado === 'aceptada' || r.estado === 'pendiente' || r.estado === 'mantenimiento') && !esBuscaRivalAbierto(r) && intervalosSolapan(reForm.hora, reserva.duracion, r.hora, r.duracion))
     if (choca) { setError(nH > 1 ? `Esas ${nH} horas seguidas no están libres. Prueba otra hora.` : 'Ese horario ya está ocupado. Prueba otro.'); return }
     const { error } = await supabase.from('escenario_reservas').update({ cancha: reForm.cancha, fecha: reForm.fecha, hora: reForm.hora }).eq('id', reserva.id)
     if (error) { setError(error.message); return }
@@ -552,7 +552,9 @@ export default function EscenarioCanchasPage() {
                 const pagado = r && !mant && r.pago === 'pagado'
                 const parcial = r && !mant && r.pago === 'anticipo'
                 let titulo, detalle, color, bg, borde, accion
-                if (est === 'libre') { titulo = 'Libre'; detalle = ''; color = S.win; bg = S.card; borde = S.border; accion = soloLectura ? '' : 'Reservar +' }
+                const rv = est === 'libre' ? buscaRivalEn(reservas, cancha, fecha, h) : null
+                if (est === 'libre' && rv) { titulo = `⚔️ ${rv.equipo || rv.nombre} busca rival`; detalle = `${rv.nombre}${rv.telefono ? ' · ' + rv.telefono : ''} · sigue libre`; color = S.warn; bg = 'rgba(245,166,35,.08)'; borde = S.warn; accion = soloLectura ? '' : 'Reservar +' }
+                else if (est === 'libre') { titulo = 'Libre'; detalle = ''; color = S.win; bg = S.card; borde = S.border; accion = soloLectura ? '' : 'Reservar +' }
                 else if (est === 'pendiente') { titulo = rp?.nombre || 'Solicitud'; detalle = 'Quiere reservar — responde'; color = S.warn; bg = 'rgba(245,166,35,.1)'; borde = S.warn; accion = 'Responder ›' }
                 else if (mant) { titulo = 'Cerrado'; detalle = 'Mantenimiento'; color = S.muted; bg = S.card; borde = S.border; accion = 'Ver ›' }
                 else { titulo = r?.nombre || 'Reservado'; detalle = [r?.equipo, pagado ? 'Pagado' : parcial ? 'Pagó una parte' : 'Sin pagar'].filter(Boolean).join(' · '); color = pagado ? S.win : parcial ? S.gold : '#ff7b72'; bg = pagado ? 'rgba(111,207,61,.1)' : parcial ? 'rgba(245,166,35,.1)' : 'rgba(229,67,61,.1)'; borde = pagado ? S.win : parcial ? S.gold : S.loss; accion = 'Ver ›' }

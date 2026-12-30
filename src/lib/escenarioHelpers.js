@@ -99,9 +99,29 @@ function horaEnRango(hora, r) {
   return h >= inicio && h < fin
 }
 
+// "Busco rival" que todavía no encontró rival: NO ocupa la cancha (el horario sigue libre para
+// quien tenga los dos equipos). Cuando alguien se une como rival, ya cuenta como reserva normal.
+export function esBuscaRivalAbierto(r) {
+  return !!r?.busca_rival && !(r.con_rival || r.rival_nombre) && (r.estado === 'pendiente' || r.estado === 'aceptada')
+}
+
+// Publicación "busco rival" abierta que EMPIEZA a esa hora (para mostrarla en la grilla y en el flyer)
+export function buscaRivalEn(reservas, cancha, fecha, hora) {
+  return (reservas || []).find(r => r.cancha === cancha && r.fecha === fecha && parseInt(r.hora, 10) === parseInt(hora, 10) && esBuscaRivalAbierto(r)) || null
+}
+
+// Canchas que solo se alquilan por bloque (ej. vóley playa y fútbol 11: 2 horas)
+export function horasBloque(c) {
+  return Math.max(1, Math.round((Number(c?.duracion_min) || 60) / 60))
+}
+export function textoPrecioCancha(c) {
+  const n = horasBloque(c)
+  return n > 1 ? `${fmtMoney((c?.precio_hora || 0) * n)} · ${n} horas` : `${fmtMoney(c?.precio_hora)}/hora`
+}
+
 // Estado de un horario puntual: 'libre' | 'pendiente' | 'ocupado'
 export function slotEstado(reservas, cancha, fecha, hora) {
-  const rs = (reservas || []).filter(r => r.cancha === cancha && r.fecha === fecha && horaEnRango(hora, r))
+  const rs = (reservas || []).filter(r => r.cancha === cancha && r.fecha === fecha && horaEnRango(hora, r) && !esBuscaRivalAbierto(r))
   if (rs.some(r => r.estado === 'aceptada' || r.estado === 'mantenimiento')) return 'ocupado'
   if (rs.some(r => r.estado === 'pendiente')) return 'pendiente'
   return 'libre'

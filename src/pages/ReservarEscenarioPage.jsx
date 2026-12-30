@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { Building2, MapPin, ChevronRight, X } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa'
 import { supabase } from '../lib/supabase'
-import { getHours, slotEstado, reservasDeSlot, intervalosSolapan, horasSeguidasLibres, horaFin, todayStr, fmtDate, precioCancha, nombreCancha, fmtMoney, escenarioActivo, sincronizarReservasFijas, proximosDias } from '../lib/escenarioHelpers'
+import { getHours, slotEstado, reservasDeSlot, intervalosSolapan, horasSeguidasLibres, horaFin, todayStr, fmtDate, precioCancha, nombreCancha, fmtMoney, escenarioActivo, sincronizarReservasFijas, proximosDias, esBuscaRivalAbierto, buscaRivalEn, horasBloque, textoPrecioCancha } from '../lib/escenarioHelpers'
 import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
 import { fmtHora12 } from '../lib/horaHelpers'
 import LinkReservasVencido, { LINKS_RESERVA_VENCIDOS } from '../components/LinkReservasVencido'
@@ -44,11 +44,30 @@ export default function ReservarEscenarioPage() {
   // tiempo elige 2 o 3 horas: se ocupan esos horarios seguidos (solo si están
   // libres) y el valor es el de una hora por la cantidad de horas.
   const [horasSel, setHorasSel] = useState(1)
-  const duracion = horasSel * 60
+  // Canchas por bloque (vóley playa, fútbol 11): solo se alquilan por 2 horas
+  const canchaObj = canchas.find(c => c.slug === cancha) || null
+  const bloque = horasBloque(canchaObj)
+  const horasEf = bloque > 1 ? bloque : horasSel
+  const duracion = horasEf * 60
+  // Buscar rival: el equipo publica "busco rival" (el horario sigue libre para los demás)
+  const [buscaRival, setBuscaRival] = useState(false)
+  // Unirse como rival de un equipo que lo está buscando (llega de la web con ?rival=<id>)
+  const rivalIdRef = useRef(searchParams.get('rival') || null)
+  const [unirse, setUnirse] = useState(null)
+  const [estadoUnirse, setEstadoUnirse] = useState({ paso: 'idle', msg: '' }) // idle | esperando | ok | error
+  const [avisoRival, setAvisoRival] = useState('')
   const [error, setError] = useState('')
   const [estadoEnvio, setEstadoEnvio] = useState('idle') // idle | esperando | ok | timeout | ocupado
 
   useEffect(() => { fetchTodo() }, [escenarioId])
+  useEffect(() => {
+    if (!rivalIdRef.current || !reservas.length) return
+    const id = rivalIdRef.current
+    rivalIdRef.current = null
+    const r = reservas.find(x => x.id === id)
+    if (r && esBuscaRivalAbierto(r)) abrirUnirse(r)
+    else setAvisoRival('Ese equipo ya encontró rival o el horario se ocupó. Mira los otros horarios.')
+  }, [reservas])
   useEffect(() => {
     // La primera vez se respeta la hora que venía escogida desde la web del escenario
     if (horaInicialRef.current) { setHoraSel(horaInicialRef.current); horaInicialRef.current = null } else setHoraSel(null)
@@ -94,7 +113,28 @@ export default function ReservarEscenarioPage() {
 
   function abrirSlot() {
     if (!horaSel) return
-    setModalSlot(horaSel); setNombre(''); setTelefono(''); setEquipo(''); setError(''); setEstadoEnvio('idle')
+    setModalSlot(horaSel); setNombre(''); setTelefono(''); setEquipo(''); setError(''); setEstadoEnvio('idle'); setBuscaRival(false)
+  }
+
+  function abrirUnirse(r) {
+    setUnirse(r); setNombre(''); setTelefono(''); setEquipo(''); setEstadoUnirse({ paso: 'idle', msg: '' })
+  }
+
+  // Se guarda primero (la función del servidor revisa que siga libre) y después se abre WhatsApp
+  async function handleUnirse(e) {
+    e.preventDefault()
+    const waUrl = e.currentTarget.href
+    if (!nombre.trim() || !telefono.trim() || !equipo.trim()) { setEstadoUnirse({ paso: 'idle', msg: 'Escribe tu nombre, tu WhatsApp y el nombre de tu equipo' }); return }
+    setEstadoUnirse({ paso: 'esperando', msg: '' })
+    const { error: err } = await supabase.rpc('escenario_unirse_rival', { p_reserva: unirse.id, p_nombre: nombre.trim(), p_telefono: telefono.trim(), p_equipo: equipo.trim() })
+    if (err) {
+      const m = String(err.message || '')
+      setEstadoUnirse({ paso: 'error', msg: /disponible|rival|pas[oó]|reserv/i.test(m) && !/function|schema/i.test(m) ? m : 'No se pudo guardar. Revisa tu conexión e intenta otra vez.' })
+      fetchTodo(); return
+    }
+    fetchTodo()
+    setEstadoUnirse({ paso: 'ok', msg: '' })
+    if (waUrl) window.open(waUrl, '_blank')
   }
 
   function cerrarModal() {
@@ -117,6 +157,7 @@ export default function ReservarEscenarioPage() {
     const waUrl = e.currentTarget.href
     if (!nombre.trim()) { setError('Escribe tu nombre'); return }
     if (!telefono.trim()) { setError('Escribe tu número de WhatsApp'); return }
+    if (buscaRival && !equipo.trim()) { setError('Escribe el nombre de tu equipo para buscar rival'); return }
     setError('')
     setEstadoEnvio('esperando')
 
@@ -128,16 +169,21 @@ export default function ReservarEscenarioPage() {
       p_escenario_id: escenario.id, p_cancha: cancha, p_fecha: fecha,
     })
     if (errCheck) { setEstadoEnvio('timeout'); return }
+    // Un "busco rival" sin rival no ocupa la cancha: no cuenta como choque
     const chocaConOtra = (actuales || []).some(r =>
-      (r.estado === 'aceptada' || r.estado === 'pendiente' || r.estado === 'mantenimiento') &&
+      (r.estado === 'aceptada' || r.estado === 'pendiente' || r.estado === 'mantenimiento') && !esBuscaRivalAbierto(r) &&
       intervalosSolapan(modalSlot, duracion, r.hora, r.duracion)
     )
     if (chocaConOtra) { setEstadoEnvio('ocupado'); setHoraSel(null); fetchTodo(); return }
+    // Si ya hay otro equipo buscando rival a esa hora, mejor jugar contra ellos
+    const otroBuscando = buscaRival ? (actuales || []).find(r => esBuscaRivalAbierto(r) && intervalosSolapan(modalSlot, duracion, r.hora, r.duracion)) : null
+    if (otroBuscando) { setEstadoEnvio('idle'); setModalSlot(null); fetchTodo(); abrirUnirse(otroBuscando); return }
 
     const datos = {
       escenario_id: escenario.id, cancha, fecha, hora: modalSlot, duracion,
       nombre: nombre.trim(), telefono: telefono.trim(), equipo: equipo.trim() || null,
-      estado: 'pendiente', pago: 'pendiente', monto: precioCancha(canchas, cancha) * horasSel, monto_pagado: 0,
+      estado: 'pendiente', pago: 'pendiente', monto: precioCancha(canchas, cancha) * horasEf, monto_pagado: 0,
+      ...(buscaRival ? { busca_rival: true } : {}),
     }
     const { error: errInsert } = await supabase.from('escenario_reservas').insert(datos)
     if (errInsert) { setEstadoEnvio('timeout'); return }
@@ -176,6 +222,8 @@ export default function ReservarEscenarioPage() {
   const diasBase = proximosDias(31)
   const dias = diasBase.some(d => d.iso === fecha) ? diasBase : [...diasBase, { iso: fecha, etiqueta: fmtDate(fecha).split(' ')[0].replace('.', ''), num: Number(fecha.slice(8)), mes: fmtDate(fecha).split(' ').pop().replace('.', '') }]
   const maxHoras = horaSel ? horasSeguidasLibres(reservas, cancha, fecha, horas, horaSel, 3) : 0
+  const rivalSel = horaSel ? buscaRivalEn(reservas, cancha, fecha, horaSel) : null
+  const permiteRival = !!canchaObj?.permite_rival
   const precioHora = precioCancha(canchas, cancha)
   const idxSel = horaSel ? horas.findIndex(x => parseInt(x,10) === parseInt(horaSel,10)) : -1
   const waHref = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent('Hola, quiero reservar una cancha en ' + escenario.name)}` : null
@@ -231,6 +279,13 @@ export default function ReservarEscenarioPage() {
       <div style={{ maxWidth:'1000px', margin:'-64px auto 0', padding:'0 16px 40px', position:'relative' }}>
         <div style={{ background:S.card, borderRadius:20, boxShadow:'0 12px 40px rgba(20,30,25,.12)', padding:'26px 22px', display:'flex', flexDirection:'column', gap:26 }}>
 
+          {avisoRival && (
+            <div style={{ background:'rgba(217,119,6,.1)', color:S.warn, borderRadius:12, padding:'10px 14px', fontSize:'.82rem', fontWeight:700, display:'flex', gap:10, alignItems:'center' }}>
+              <span style={{ flex:1 }}>{avisoRival}</span>
+              <button onClick={() => setAvisoRival('')} style={{ background:'none', border:'none', cursor:'pointer', color:S.warn }}><X size={16}/></button>
+            </div>
+          )}
+
           {/* Paso 1: fecha */}
           <div>
             <StepLabel n={1} texto="Elige la fecha"/>
@@ -269,7 +324,7 @@ export default function ReservarEscenarioPage() {
                     <Building2 size={18} color={sel ? S.greenDark : S.muted}/>
                     <div style={{ textAlign:'left' }}>
                       <div style={{ fontWeight:800, fontSize:'.9rem', color: sel ? S.greenDark : S.text }}>{c.nombre}</div>
-                      <div style={{ fontSize:'.72rem', color:S.muted }}>{fmtMoney(c.precio_hora)}/hora</div>
+                      <div style={{ fontSize:'.72rem', color:S.muted }}>{textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
                     </div>
                   </button>
                 )
@@ -282,14 +337,19 @@ export default function ReservarEscenarioPage() {
             <StepLabel n={3} texto="Elige la hora"/>
             <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(140px, 1fr))', gap:10 }}>
               {horas.map((h, i) => {
-                const est = slotEstado(reservas, cancha, fecha, h)
-                const sel = idxSel >= 0 && i >= idxSel && i < idxSel + horasSel
+                const est0 = slotEstado(reservas, cancha, fecha, h)
+                // Canchas por bloque: solo se puede empezar si caben las 2 horas seguidas
+                const noAlcanza = est0 === 'libre' && bloque > 1 && horasSeguidasLibres(reservas, cancha, fecha, horas, h, bloque) < bloque
+                const est = noAlcanza ? 'corto' : est0
+                const sel = idxSel >= 0 && i >= idxSel && i < idxSel + horasEf
                 const libre = est === 'libre'
-                const color = est === 'libre' ? S.win : est === 'pendiente' ? S.warn : S.loss
-                const label = est === 'libre' ? 'Disponible' : est === 'pendiente' ? 'Pendiente' : 'Ocupado'
+                const rival = libre ? buscaRivalEn(reservas, cancha, fecha, h) : null
+                const color = rival ? S.warn : est === 'libre' ? S.win : est === 'pendiente' ? S.warn : est === 'corto' ? S.muted : S.loss
+                const label = rival ? `⚔️ ${rival.equipo || 'Un equipo'} busca rival` : est === 'libre' ? 'Disponible' : est === 'pendiente' ? 'Pendiente' : est === 'corto' ? `No alcanzan ${bloque} h` : 'Ocupado'
                 return (
                   <button key={h}
                     onClick={() => {
+                      if (est === 'corto') return
                       if (libre) { setHoraSel(h); setHorasSel(1); return }
                       const rs = reservasDeSlot(reservas, cancha, fecha, h)
                       if (rs.length) setInfoSlot({ hora: h, reservas: rs })
@@ -300,7 +360,7 @@ export default function ReservarEscenarioPage() {
                     <div style={{ fontWeight:800, fontSize:'.92rem', color: sel ? S.greenDark : S.text }}>{fmtHora12(h)}</div>
                     <div style={{ display:'flex', alignItems:'center', gap:5, fontSize:'.7rem', color, fontWeight:700, marginTop:3 }}>
                       <span style={{ width:6, height:6, borderRadius:'50%', background:color, display:'inline-block' }}/>
-                      {label}{!libre && ' · toca para ver'}
+                      <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{label}{!libre && est !== 'corto' && ' · toca para ver'}</span>
                     </div>
                   </button>
                 )
@@ -309,7 +369,24 @@ export default function ReservarEscenarioPage() {
           </div>
 
           {/* ¿Cuántas horas? — solo aparece cuando ya eligió la hora */}
-          {horaSel && (
+          {horaSel && rivalSel && (
+            <div style={{ border:`2px solid ${S.warn}`, background:'rgba(217,119,6,.07)', borderRadius:14, padding:'14px 16px' }}>
+              <div style={{ fontWeight:900, fontSize:'.95rem' }}>⚔️ {rivalSel.equipo || 'Un equipo'} busca rival a esta hora</div>
+              <div style={{ fontSize:'.8rem', color:S.text2, marginTop:4, lineHeight:1.45 }}>Si solo tienes tu equipo, juega contra ellos. Si tienes los dos equipos, puedes reservar el horario completo con el botón verde.</div>
+              <button type="button" onClick={() => abrirUnirse(rivalSel)}
+                style={{ marginTop:12, width:'100%', padding:'13px', borderRadius:12, border:'none', background:S.warn, color:'#fff', fontWeight:900, fontSize:'.9rem', cursor:'pointer' }}>
+                ⚔️ Jugar contra {rivalSel.equipo || 'ellos'}
+              </button>
+            </div>
+          )}
+
+          {horaSel && bloque > 1 && (
+            <div style={{ fontSize:'.82rem', color:S.text2, background:S.greenDim, borderRadius:12, padding:'10px 14px', fontWeight:700 }}>
+              ⏱️ {nombreCancha(canchas, cancha)} se alquila por {bloque} horas: {fmtHora12(horaSel)} a {fmtHora12(horaFin(horaSel, bloque))}{canchaObj?.incluye ? ` · ${canchaObj.incluye}` : ''}
+            </div>
+          )}
+
+          {horaSel && bloque === 1 && (
             <div>
               <StepLabel n={4} texto="¿Cuántas horas?"/>
               <div style={{ display:'flex', gap:10 }}>
@@ -340,7 +417,7 @@ export default function ReservarEscenarioPage() {
               background: horaSel ? `linear-gradient(135deg, ${S.green}, ${S.greenDark})` : '#e5e9e7', color: horaSel ? '#fff' : S.muted,
               fontWeight:900, fontSize:'.95rem', textAlign:'center', boxShadow: horaSel ? '0 8px 22px rgba(34,197,94,.35)' : 'none' }}>
             {horaSel ? (
-              <>Reservar {fmtHora12(horaSel)}{horasSel > 1 ? ` – ${fmtHora12(horaFin(horaSel, horasSel))}` : ''}{precioHora > 0 ? ` · ${fmtMoney(precioHora * horasSel)}` : ''}<div style={{ fontWeight:600, fontSize:'.76rem', marginTop:2, opacity:.9 }}>{nombreCancha(canchas, cancha)} – {fmtDate(fecha)}</div></>
+              <>{rivalSel ? 'Reservar completa (tengo los dos equipos)' : 'Reservar'} {fmtHora12(horaSel)}{horasEf > 1 ? ` – ${fmtHora12(horaFin(horaSel, horasEf))}` : ''}{precioHora > 0 ? ` · ${fmtMoney(precioHora * horasEf)}` : ''}<div style={{ fontWeight:600, fontSize:'.76rem', marginTop:2, opacity:.9 }}>{nombreCancha(canchas, cancha)} – {fmtDate(fecha)}</div></>
             ) : 'Elige una hora disponible'}
           </button>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:6, fontSize:'.72rem', color:S.muted, marginTop:-14 }}>
@@ -418,8 +495,8 @@ export default function ReservarEscenarioPage() {
       )}
 
       {modalSlot && (() => {
-        const mensajeWA = `Hola, quiero reservar la ${nombreCancha(canchas, cancha)}.\n` +
-          `Nombre: ${nombre.trim() || '-'}\nWhatsApp: ${telefono.trim() || '-'}\nEquipo: ${equipo.trim() || '-'}\nFecha: ${fmtDate(fecha)}\nHora: ${fmtHora12(modalSlot)}${horasSel > 1 ? ' a ' + fmtHora12(horaFin(modalSlot, horasSel)) : ''}\nDuración: ${horasSel} ${horasSel === 1 ? 'hora' : 'horas'}${precioCancha(canchas,cancha) > 0 ? '\nValor: ' + fmtMoney(precioCancha(canchas,cancha) * horasSel) : ''}`
+        const mensajeWA = (buscaRival ? `Hola, tengo mi equipo y BUSCO RIVAL en la ${nombreCancha(canchas, cancha)}.\n` : `Hola, quiero reservar la ${nombreCancha(canchas, cancha)}.\n`) +
+          `Nombre: ${nombre.trim() || '-'}\nWhatsApp: ${telefono.trim() || '-'}\nEquipo: ${equipo.trim() || '-'}\nFecha: ${fmtDate(fecha)}\nHora: ${fmtHora12(modalSlot)}${horasEf > 1 ? ' a ' + fmtHora12(horaFin(modalSlot, horasEf)) : ''}\nDuración: ${horasEf} ${horasEf === 1 ? 'hora' : 'horas'}${precioCancha(canchas,cancha) > 0 ? '\nValor: ' + fmtMoney(precioCancha(canchas,cancha) * horasEf) : ''}`
         const hrefReservar = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent(mensajeWA)}` : null
         return (
         <div style={{ position:'fixed', inset:0, background:'rgba(10,15,13,.55)', zIndex:500, display:'flex', alignItems:'center', justifyContent:'center', padding:'16px' }}>
@@ -428,7 +505,7 @@ export default function ReservarEscenarioPage() {
               <div style={{ fontWeight:800, fontSize:'1rem' }}>Reservar {nombreCancha(canchas, cancha)}</div>
               <button onClick={cerrarModal} style={{ background:'none', border:'none', cursor:'pointer', color:S.muted }}><X size={18}/></button>
             </div>
-            <div style={{ fontSize:'.78rem', color:S.muted, marginBottom:'16px' }}>{fmtDate(fecha)} — {fmtHora12(modalSlot)}{horasSel > 1 ? ` a ${fmtHora12(horaFin(modalSlot, horasSel))}` : ''} · {horasSel} {horasSel === 1 ? 'hora' : 'horas'}{precioCancha(canchas,cancha) > 0 ? ` · ${fmtMoney(precioCancha(canchas,cancha) * horasSel)}` : ''}</div>
+            <div style={{ fontSize:'.78rem', color:S.muted, marginBottom:'16px' }}>{fmtDate(fecha)} — {fmtHora12(modalSlot)}{horasEf > 1 ? ` a ${fmtHora12(horaFin(modalSlot, horasEf))}` : ''} · {horasEf} {horasEf === 1 ? 'hora' : 'horas'}{precioCancha(canchas,cancha) > 0 ? ` · ${fmtMoney(precioCancha(canchas,cancha) * horasEf)}` : ''}</div>
 
             {estadoEnvio === 'ocupado' ? (
               <div style={{ textAlign:'center', padding:'10px 0 4px' }}>
@@ -440,8 +517,10 @@ export default function ReservarEscenarioPage() {
             ) : estadoEnvio === 'ok' ? (
               <div style={{ textAlign:'center', padding:'10px 0 4px' }}>
                 <div style={{ fontSize:'2rem', marginBottom:8 }}>✅</div>
-                <div style={{ fontWeight:800, fontSize:'.95rem', marginBottom:6 }}>¡Solicitud registrada!</div>
-                <div style={{ fontSize:'.8rem', color:S.muted, marginBottom:18 }}>Ya quedó pendiente de confirmar. Si no le diste enviar al mensaje en WhatsApp, hazlo para que te confirmen.</div>
+                <div style={{ fontWeight:800, fontSize:'.95rem', marginBottom:6 }}>{buscaRival ? '¡Publicado! Ya estás buscando rival' : '¡Solicitud registrada!'}</div>
+                <div style={{ fontSize:'.8rem', color:S.muted, marginBottom:18 }}>{buscaRival
+                  ? 'Tu equipo ya sale en la página buscando rival. Cuando otro equipo se una, la cancha te avisa por WhatsApp. Si no le diste enviar al mensaje, hazlo.'
+                  : 'Ya quedó pendiente de confirmar. Si no le diste enviar al mensaje en WhatsApp, hazlo para que te confirmen.'}</div>
                 <button onClick={cerrarModal} style={{ width:'100%', padding:'12px', background:S.green, border:'none', borderRadius:'12px', cursor:'pointer', color:'#fff', fontWeight:800, fontSize:'.85rem' }}>Listo</button>
               </div>
             ) : estadoEnvio === 'esperando' ? (
@@ -459,17 +538,90 @@ export default function ReservarEscenarioPage() {
                 )}
                 <div style={{ marginBottom:'12px' }}><label style={lbl}>Nombre *</label><input value={nombre} onChange={e=>setNombre(e.target.value)} style={inp} placeholder="Tu nombre"/></div>
                 <div style={{ marginBottom:'12px' }}><label style={lbl}>Número de WhatsApp real para confirmar la reserva *</label><input type="tel" value={telefono} onChange={e=>setTelefono(e.target.value)} style={inp} placeholder="3001234567"/></div>
-                <div style={{ marginBottom:'18px' }}><label style={lbl}>Equipo (opcional)</label><input value={equipo} onChange={e=>setEquipo(e.target.value)} style={inp} placeholder="Nombre del equipo"/></div>
+                {permiteRival && (
+                  <div style={{ marginBottom:'14px' }}>
+                    <label style={lbl}>¿Tienes los dos equipos?</label>
+                    <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+                      {[[false, '✅ Sí, tengo rival', 'Reservo la cancha'], [true, '⚔️ No, busco rival', 'Solo tengo mi equipo']].map(([v, t, d]) => (
+                        <button key={String(v)} type="button" onClick={() => { setBuscaRival(v); setError('') }}
+                          style={{ padding:'10px 8px', borderRadius:12, cursor:'pointer', textAlign:'center', fontFamily:'inherit',
+                            border: buscaRival === v ? `2px solid ${v ? S.warn : S.green}` : `1.5px solid ${S.border}`, background: buscaRival === v ? (v ? 'rgba(217,119,6,.08)' : S.greenDim) : '#fff' }}>
+                          <div style={{ fontWeight:900, fontSize:'.84rem', color:S.text }}>{t}</div>
+                          <div style={{ fontSize:'.7rem', color:S.muted, marginTop:2 }}>{d}</div>
+                        </button>
+                      ))}
+                    </div>
+                    {buscaRival && (
+                      <div style={{ fontSize:'.74rem', color:S.text2, background:'rgba(217,119,6,.08)', borderRadius:10, padding:'9px 11px', marginTop:8, lineHeight:1.45 }}>
+                        Tu equipo sale publicado <b>buscando rival</b> en la página y en el flyer. Mientras nadie se una, el horario sigue libre: si un grupo con los dos equipos lo reserva primero, la cancha te avisa por WhatsApp.
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div style={{ marginBottom:'18px' }}><label style={lbl}>{buscaRival ? 'Nombre de tu equipo *' : 'Equipo (opcional)'}</label><input value={equipo} onChange={e=>setEquipo(e.target.value)} style={inp} placeholder="Nombre del equipo"/></div>
                 {error && <div style={{ color:S.loss, fontSize:'.78rem', marginBottom:'14px' }}>{error}</div>}
                 <div style={{ fontSize:'.7rem', color:S.muted, marginBottom:'10px', textAlign:'center' }}>Al enviar, tu reserva queda guardada y se abre WhatsApp para que la confirmes con el lugar.</div>
                 <a href={hrefReservar} target="_blank" rel="noreferrer" onClick={handleReservar}
                   style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:8, width:'100%', padding:'13px', background:S.green, border:'none', borderRadius:'12px', cursor:'pointer', color:'#fff', fontWeight:800, fontSize:'.9rem', textDecoration:'none', boxSizing:'border-box' }}>
-                  <FaWhatsapp size={17}/> Enviar reserva por WhatsApp
+                  <FaWhatsapp size={17}/> {buscaRival ? 'Publicar que busco rival' : 'Enviar reserva por WhatsApp'}
                 </a>
               </>
             )}
           </div>
         </div>
+        )
+      })()}
+
+      {unirse && (() => {
+        const cU = canchas.find(c => c.slug === unirse.cancha)
+        const hU = Math.max(1, Math.round((unirse.duracion || 60) / 60))
+        const valorU = (cU?.precio_hora || 0) * hU
+        const msgU = `Hola, quiero jugar contra ${unirse.equipo || 'el equipo que busca rival'} en la ${nombreCancha(canchas, unirse.cancha)}.\n` +
+          `Fecha: ${fmtDate(unirse.fecha)}\nHora: ${fmtHora12(unirse.hora)}${hU > 1 ? ' a ' + fmtHora12(horaFin(unirse.hora, hU)) : ''}\nNombre: ${nombre.trim() || '-'}\nWhatsApp: ${telefono.trim() || '-'}\nMi equipo: ${equipo.trim() || '-'}`
+        const hrefU = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent(msgU)}` : null
+        const cerrarU = () => { setUnirse(null); setEstadoUnirse({ paso: 'idle', msg: '' }) }
+        return (
+          <div style={{ position:'fixed', inset:0, background:'rgba(10,15,13,.55)', zIndex:500, display:'flex', alignItems:'center', justifyContent:'center', padding:'16px' }}>
+            <div style={{ background:'#fff', borderRadius:'18px', padding:'24px', width:'380px', maxWidth:'100%', boxShadow:'0 20px 60px rgba(0,0,0,.25)' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'4px' }}>
+                <div style={{ fontWeight:900, fontSize:'1.05rem' }}>⚔️ Jugar contra {unirse.equipo || 'ellos'}</div>
+                <button onClick={cerrarU} style={{ background:'none', border:'none', cursor:'pointer', color:S.muted }}><X size={18}/></button>
+              </div>
+              <div style={{ fontSize:'.8rem', color:S.muted, marginBottom:'16px' }}>
+                {nombreCancha(canchas, unirse.cancha)} · {fmtDate(unirse.fecha)} · {fmtHora12(unirse.hora)}{hU > 1 ? ` a ${fmtHora12(horaFin(unirse.hora, hU))}` : ''}{valorU > 0 ? ` · Cancha ${fmtMoney(valorU)}` : ''}{cU?.incluye ? ` · ${cU.incluye}` : ''}
+              </div>
+              {estadoUnirse.paso === 'ok' ? (
+                <div style={{ textAlign:'center', padding:'6px 0 2px' }}>
+                  <div style={{ fontSize:'2rem', marginBottom:8 }}>🤝</div>
+                  <div style={{ fontWeight:800, fontSize:'.95rem', marginBottom:6 }}>¡Partido armado!</div>
+                  <div style={{ fontSize:'.8rem', color:S.muted, marginBottom:18 }}>Ya quedaste como rival de {unirse.equipo || 'ese equipo'}. La cancha les confirma a los dos por WhatsApp. Si no le diste enviar al mensaje, hazlo.</div>
+                  <button onClick={cerrarU} style={{ width:'100%', padding:'12px', background:S.green, border:'none', borderRadius:'12px', cursor:'pointer', color:'#fff', fontWeight:800, fontSize:'.85rem' }}>Listo</button>
+                </div>
+              ) : estadoUnirse.paso === 'esperando' ? (
+                <div style={{ textAlign:'center', padding:'10px 0 4px' }}>
+                  <div style={{ fontSize:'2rem', marginBottom:8 }}>📲</div>
+                  <div style={{ fontWeight:800, fontSize:'.95rem' }}>Guardando…</div>
+                </div>
+              ) : (
+                <>
+                  {estadoUnirse.msg && (
+                    <div style={{ background:'rgba(220,38,38,.08)', color:S.loss, borderRadius:8, padding:'8px 12px', fontSize:'.78rem', marginBottom:14, textAlign:'center', fontWeight:700 }}>{estadoUnirse.msg}</div>
+                  )}
+                  <div style={{ marginBottom:'12px' }}><label style={lbl}>Tu nombre *</label><input value={nombre} onChange={e=>setNombre(e.target.value)} style={inp} placeholder="Tu nombre"/></div>
+                  <div style={{ marginBottom:'12px' }}><label style={lbl}>Tu WhatsApp *</label><input type="tel" value={telefono} onChange={e=>setTelefono(e.target.value)} style={inp} placeholder="3001234567"/></div>
+                  <div style={{ marginBottom:'18px' }}><label style={lbl}>Nombre de tu equipo *</label><input value={equipo} onChange={e=>setEquipo(e.target.value)} style={inp} placeholder="Nombre del equipo"/></div>
+                  {estadoUnirse.paso === 'error' ? (
+                    <button onClick={cerrarU} style={{ width:'100%', padding:'13px', background:'#fff', border:`1.5px solid ${S.border}`, borderRadius:'12px', cursor:'pointer', color:S.text, fontWeight:800, fontSize:'.88rem' }}>Ver otros horarios</button>
+                  ) : (
+                    <a href={hrefU} target="_blank" rel="noreferrer" onClick={handleUnirse}
+                      style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:8, width:'100%', padding:'13px', background:S.warn, border:'none', borderRadius:'12px', cursor:'pointer', color:'#fff', fontWeight:900, fontSize:'.9rem', textDecoration:'none', boxSizing:'border-box' }}>
+                      ⚔️ Unirme como rival
+                    </a>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
         )
       })()}
     </div>

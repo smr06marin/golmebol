@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { MapPin, Download, ChevronRight, CalendarDays, Share2 } from 'lucide-react'
 import { FaWhatsapp } from 'react-icons/fa'
 import { supabase } from '../lib/supabase'
-import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, fmtMoney } from '../lib/escenarioHelpers'
+import { getHours, slotEstado, todayStr, fechaLocalStr, proximosDias, horasSeguidasLibres, buscaRivalEn, esBuscaRivalAbierto, horasBloque, textoPrecioCancha } from '../lib/escenarioHelpers'
 import { fmtHora12 } from '../lib/horaHelpers'
 import { leerCacheRapido, guardarCacheRapido } from '../lib/cacheRapido'
 import MundoUbicacion from '../components/MundoUbicacion'
@@ -31,12 +31,25 @@ function horaPasada(fecha, hora) {
   return new Date().getHours() >= h
 }
 
+// Horas libres de cada cancha. En las canchas por bloque (vóley, fútbol 11) solo cuentan las horas
+// donde caben las 2 horas seguidas. `rivales`: hora → equipo que está buscando rival a esa hora.
 function libresDelDia(escenario, canchas, reservas, fecha) {
   const horas = getHours(escenario)
-  return canchas.map(c => ({
-    cancha: c,
-    horas: horas.filter(h => !horaPasada(fecha, h) && slotEstado(reservas, c.slug, fecha, h) === 'libre'),
-  }))
+  return canchas.map(c => {
+    const n = horasBloque(c)
+    const hs = horas.filter(h => !horaPasada(fecha, h) && slotEstado(reservas, c.slug, fecha, h) === 'libre' && (n === 1 || horasSeguidasLibres(reservas, c.slug, fecha, horas, h, n) >= n))
+    const rivales = {}
+    hs.forEach(h => { const rv = buscaRivalEn(reservas, c.slug, fecha, h); if (rv) rivales[h] = rv.equipo || 'Un equipo' })
+    return { cancha: c, horas: hs, rivales, bloque: n }
+  })
+}
+
+// "8:00 PM" → "8 p.m."; con bloque de 2 horas → "8-10 p.m."
+function horaChip(h, n = 1) {
+  const a = parseInt(h, 10), b = (a + n) % 24
+  const h12 = x => ((x + 11) % 12) + 1
+  const suf = x => (x >= 12 && x < 24 ? 'p.m.' : 'a.m.')
+  return n > 1 ? `${h12(a)}-${h12(b)} ${suf(a)}` : `${h12(a)} ${suf(a)}`
 }
 
 // ── Balón real (3 capas livianas: diseño que gira + sombra y brillo fijos = se ve en 3D) ──
@@ -112,13 +125,11 @@ function redondo(g, x, y, w, h, r) {
 }
 
 function nombreModalidad(c) {
+  if (c?.deporte === 'voley') return 'Vóley playa'
   const n = String(c?.nombre || '').match(/\d+/)
   return n ? `Fútbol ${n[0]}` : (c?.nombre || 'Cancha')
 }
 
-function horaBonita(h) {
-  return fmtHora12(h).replace('AM', 'a.m.').replace('PM', 'p.m.')
-}
 
 function telefonoBonito(wa) {
   const d = String(wa || '').replace(/\D/g, '').replace(/^57(?=\d{10}$)/, '')
@@ -177,45 +188,59 @@ async function crearFlyer({ escenario, libres, fecha, link, logoUrl }) {
   g.fillStyle = '#06120b'; g.fillText(diaTxt, 0, 24); g.restore()
   y += 120
 
-  // Tarjetas por cancha
-  const cols = Math.min(2, Math.max(1, libres.length))
-  const gap = 34, cw = (W - M * 2 - gap * (cols - 1)) / cols
+  // Tarjetas por cancha: una por fila, a lo ancho, con las horas libres en "chips".
+  // Verde = libre para reservar · Naranja = un equipo busca rival a esa hora (libre para jugar contra ellos)
   const telY = H - 330
-  const maxFilas = Math.max(1, ...libres.map(x => x.horas.length))
-  const altoDisp = telY - 60 - y
-  const filaH = Math.min(96, Math.floor((altoDisp - 150) / maxFilas))
-  const cardH = 150 + maxFilas * filaH
-  libres.slice(0, 4).forEach(({ cancha, horas }, idx) => {
-    const cx = M + (idx % cols) * (cw + gap), cy = y + Math.floor(idx / cols) * (cardH + 30)
-    if (cy + cardH > telY - 20) return
-    g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 34
-    g.fillStyle = 'rgba(4,14,9,.86)'; redondo(g, cx, cy, cw, cardH, 30); g.fill(); g.restore()
-    g.strokeStyle = 'rgba(167,255,58,.75)'; g.lineWidth = 3; redondo(g, cx, cy, cw, cardH, 30); g.stroke()
-    // encabezado
-    g.textAlign = 'left'
-    g.fillStyle = '#fff'; g.font = `82px ${FS}`
-    g.fillText(nombreModalidad(cancha), cx + 32, cy + 96)
-    g.fillStyle = C.verde2; g.fillRect(cx + 34, cy + 118, 90, 5)
-    if (!horas.length) {
-      g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `800 40px ${FB}`; g.fillText('Sin horarios libres', cx + 34, cy + 200)
-      return
-    }
-    horas.forEach((h, i) => {
-      const ry = cy + 140 + i * filaH, rh = filaH - 14
-      g.fillStyle = 'rgba(255,255,255,.06)'; redondo(g, cx + 22, ry, cw - 44, rh, rh / 2); g.fill()
-      // reloj
-      const rr = rh * .34, rx = cx + 22 + rh / 2, rcy = ry + rh / 2
-      g.strokeStyle = C.verde2; g.lineWidth = 4; g.beginPath(); g.arc(rx, rcy, rr, 0, Math.PI * 2); g.stroke()
-      g.beginPath(); g.moveTo(rx, rcy); g.lineTo(rx, rcy - rr * .62); g.moveTo(rx, rcy); g.lineTo(rx + rr * .5, rcy); g.stroke()
-      // hora
-      g.fillStyle = '#fff'; g.font = `800 ${Math.round(rh * .52)}px ${FB}`
-      g.fillText(horaBonita(h), rx + rr + 22, rcy + rh * .18)
-      // LIBRE
-      g.font = `900 ${Math.round(rh * .42)}px ${FD}`
-      const lw = g.measureText('LIBRE').width + 34, lx = cx + cw - 30 - lw
-      g.fillStyle = C.verde2; redondo(g, lx, ry + rh * .18, lw, rh * .64, rh * .32); g.fill()
-      g.fillStyle = '#06120b'; g.textAlign = 'center'; g.fillText('LIBRE', lx + lw / 2, ry + rh * .65); g.textAlign = 'left'
+  const hayRival = libres.some(x => Object.keys(x.rivales || {}).length)
+  if (hayRival) {
+    g.textAlign = 'center'; g.font = `800 34px ${FB}`
+    const items = [[C.verde2, 'LIBRE'], ['#ff9f1c', 'SE BUSCA RIVAL']]
+    const anchos = items.map(([, t]) => g.measureText(t).width + 56)
+    let lx = W / 2 - (anchos[0] + anchos[1] + 40) / 2
+    items.forEach(([col, t], k) => {
+      g.fillStyle = col; redondo(g, lx, y - 26, 34, 34, 8); g.fill()
+      g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(t, lx + 46, y + 2)
+      lx += anchos[k] + 40
     })
+    y += 50
+  }
+  const lista = libres.slice(0, 5)
+  const porFila = 4, pad = 28, gapChip = 14, gapCard = 24
+  const filasDe = x => Math.max(1, Math.ceil(x.horas.length / porFila))
+  const natural = lista.reduce((t, x) => t + 104 + filasDe(x) * (86 + gapChip) + pad, 0) + gapCard * Math.max(0, lista.length - 1)
+  const k = Math.max(.55, Math.min(1, (telY - 40 - y) / natural))
+  const head = 104 * k, chipH = 86 * k, gch = gapChip * k
+  const cw = W - M * 2
+  const chipW = (cw - pad * 2 - gapChip * (porFila - 1)) / porFila
+  lista.forEach(({ cancha, horas, rivales = {}, bloque = 1 }) => {
+    const filas = filasDe({ horas })
+    const cardH = head + filas * (chipH + gch) + pad * k
+    if (y + cardH > telY - 10) return
+    g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 30
+    g.fillStyle = 'rgba(4,14,9,.86)'; redondo(g, M, y, cw, cardH, 28); g.fill(); g.restore()
+    g.strokeStyle = 'rgba(167,255,58,.7)'; g.lineWidth = 3; redondo(g, M, y, cw, cardH, 28); g.stroke()
+    // encabezado: nombre caligráfico + detalle a la derecha
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `${Math.round(72 * k)}px ${FS}`
+    g.fillText(nombreModalidad(cancha), M + pad, y + head * .72)
+    const extra = [bloque > 1 ? `${bloque} HORAS` : '', cancha.incluye ? String(cancha.incluye).toUpperCase() : ''].filter(Boolean).join(' · ')
+    if (extra) { g.textAlign = 'right'; g.fillStyle = C.verde2; g.font = `800 ${Math.round(32 * k)}px ${FB}`; g.fillText(extra, M + cw - pad, y + head * .66) }
+    if (!horas.length) {
+      g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.7)'; g.font = `800 ${Math.round(40 * k)}px ${FB}`
+      g.fillText('Sin horarios libres', M + pad, y + head + chipH * .62)
+    }
+    horas.forEach((h, n) => {
+      const fx = M + pad + (n % porFila) * (chipW + gapChip), fy = y + head + Math.floor(n / porFila) * (chipH + gch)
+      const rival = rivales[h]
+      g.fillStyle = rival ? '#ff9f1c' : C.verde2; redondo(g, fx, fy, chipW, chipH, chipH * .3); g.fill()
+      g.fillStyle = '#06120b'; g.textAlign = 'center'
+      if (rival && chipH >= 64) {
+        g.font = `900 ${Math.round(chipH * .4)}px ${FB}`; g.fillText(horaChip(h, bloque), fx + chipW / 2, fy + chipH * .5)
+        g.font = `800 ${Math.round(chipH * .24)}px ${FB}`; g.fillText('BUSCA RIVAL', fx + chipW / 2, fy + chipH * .84)
+      } else {
+        g.font = `900 ${Math.round(chipH * .52)}px ${FB}`; g.fillText(horaChip(h, bloque), fx + chipW / 2, fy + chipH * .68)
+      }
+    })
+    y += cardH + gapCard * k
   })
 
   // Teléfono para reservar
@@ -261,7 +286,15 @@ const WEB_FOTOS = {
     galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
   },
 }
-const numCancha = c => (String(c?.nombre || '').match(/\d+/) || [''])[0]
+const numCancha = c => (c?.deporte === 'voley' ? '' : (String(c?.nombre || '').match(/\d+/) || [''])[0])
+
+// "CANCHAS SINTÉTICAS · FÚTBOL 5 · 7 · 11 · VÓLEY PLAYA"
+function subtituloCanchas(canchas) {
+  const nums = [...new Set((canchas || []).map(numCancha).filter(Boolean))].sort((a, b) => a - b)
+  const voley = (canchas || []).some(c => c.deporte === 'voley')
+  if (!nums.length && !voley) return 'CANCHAS SINTÉTICAS · FÚTBOL 5 Y FÚTBOL 7'
+  return ['CANCHAS SINTÉTICAS', nums.length ? `FÚTBOL ${nums.join(' · ')}` : '', voley ? 'VÓLEY PLAYA' : ''].filter(Boolean).join(' · ')
+}
 
 // Portada: las fotos pasan solas con zoom lento (efecto cine) y se mueven un poco con el scroll
 function HeroFotos({ fotos, fallback }) {
@@ -468,6 +501,11 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const link = `golmebol.com/${slugWeb}`
   const libresPorCancha = useMemo(() => Object.fromEntries(libresDelDia(escenario, canchas, reservas, fecha).map(x => [x.cancha.slug, x.horas.length])), [escenario, canchas, reservas, fecha])
   const canchaActual = canchas.find(c => c.slug === cancha) || null
+  const bloqueSel = horasBloque(canchaActual)
+  // Equipos que publicaron "busco rival" (de hoy en adelante, sin los que ya pasaron)
+  const buscanRival = useMemo(() => (reservas || [])
+    .filter(r => esBuscaRivalAbierto(r) && r.fecha >= todayStr() && !horaPasada(r.fecha, r.hora) && canchas.some(c => c.slug === r.cancha))
+    .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(0, 8), [reservas, canchas])
 
   // ── El balón guía: muestra el paso según la parte de la página que está en el centro de la pantalla.
   // Usa IntersectionObserver (el celular avisa solo cuando cambia), así no se traba el scroll.
@@ -497,7 +535,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   const libresSel = libresPorCancha[cancha] || 0
   let guia = null
   if (zona === 'dia') guia = { clave: 'dia', paso: 1, texto: 'Escoge el día que quieres jugar' }
-  else if (zona === 'cancha' && variasCanchas) guia = { clave: 'cancha', paso: 2, texto: 'Toca la cancha: Fútbol 5 o Fútbol 7' }
+  else if (zona === 'cancha' && variasCanchas) guia = { clave: 'cancha', paso: 2, texto: 'Toca la cancha que quieres' }
   else if (zona === 'hora' || zona === 'cancha') guia = libresSel > 0
     ? { clave: 'hora', paso: variasCanchas ? 3 : 2, texto: 'Toca una hora LIBRE y confirma tu reserva' }
     : { clave: 'hora0', paso: variasCanchas ? 3 : 2, texto: 'Ese día está lleno, prueba otro día' }
@@ -567,7 +605,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               EL G<span aria-hidden="true" style={{ display: 'inline-block', width: '.74em', height: '.74em', margin: '0 .015em', verticalAlign: '-.02em', filter: 'drop-shadow(0 12px 18px rgba(0,0,0,.55))' }}><BalonReal/></span>L
             </h1>
             <div style={{ marginTop: 14, fontFamily: FB, fontWeight: 700, letterSpacing: '.34em', fontSize: '.95rem', color: '#e8f5ec', paddingLeft: '.34em' }}>COMPLEJO DEPORTIVO</div>
-            <div style={{ marginTop: 6, fontFamily: FB, fontWeight: 600, letterSpacing: '.12em', fontSize: '.82rem', color: C.texto2 }}>CANCHAS SINTÉTICAS · FÚTBOL 5 Y FÚTBOL 7</div>
+            <div style={{ marginTop: 6, fontFamily: FB, fontWeight: 600, letterSpacing: '.12em', fontSize: '.82rem', color: C.texto2 }}>{subtituloCanchas(canchas)}</div>
           </div>
 
           {/* abajo: datos + botón */}
@@ -608,12 +646,12 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         )}
         {canchaActual && (
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
-            <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase', lineHeight: 1 }}>Fútbol {numCancha(canchaActual) || ''} <span style={{ color: C.muted, fontSize: '1rem', fontFamily: FB }}>· {canchaActual.nombre}</span></div>
-            <div style={{ color: C.verde2, fontWeight: 800, fontSize: '.95rem', whiteSpace: 'nowrap' }}>{fmtMoney(canchaActual.precio_hora)}/hora</div>
+            <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(canchaActual)}{numCancha(canchaActual) ? <span style={{ color: C.muted, fontSize: '1rem', fontFamily: FB }}> · {canchaActual.nombre}</span> : null}</div>
+            <div style={{ color: C.verde2, fontWeight: 800, fontSize: '.95rem', whiteSpace: 'nowrap', textAlign: 'right' }}>{textoPrecioCancha(canchaActual)}{canchaActual.incluye ? <div style={{ color: C.texto2, fontSize: '.78rem' }}>{canchaActual.incluye}</div> : null}</div>
           </div>
         )}
         {canchas.length > 1 && (
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${canchas.length}, 1fr)`, gap: 6, marginTop: 14, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${canchas.length > 3 ? 2 : canchas.length}, 1fr)`, gap: 6, marginTop: 14, background: C.card, border: `1px solid ${C.borde}`, borderRadius: 14, padding: 5 }}>
             {canchas.map(c => {
               const act = c.slug === cancha
               return (
@@ -633,25 +671,62 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 14 }}>
             {horas.map(h => {
               const pasada = horaPasada(fecha, h)
-              const estado = pasada ? 'pasada' : slotEstado(reservas, cancha, fecha, h)
+              const est0 = pasada ? 'pasada' : slotEstado(reservas, cancha, fecha, h)
+              // canchas por bloque: solo se puede empezar si caben las 2 horas seguidas
+              const corto = est0 === 'libre' && bloqueSel > 1 && horasSeguidasLibres(reservas, cancha, fecha, horas, h, bloqueSel) < bloqueSel
+              const estado = corto ? 'corto' : est0
               const libre = estado === 'libre'
-              const etiqueta = libre ? 'Libre' : estado === 'pendiente' ? 'Apartado' : estado === 'pasada' ? 'Ya pasó' : 'Ocupado'
+              const rival = libre ? buscaRivalEn(reservas, cancha, fecha, h) : null
+              const etiqueta = rival ? '⚔️ Buscan rival' : libre ? (bloqueSel > 1 ? `Libre · ${bloqueSel} h` : 'Libre') : estado === 'pendiente' ? 'Apartado' : estado === 'pasada' ? 'Ya pasó' : estado === 'corto' ? `No alcanzan ${bloqueSel} h` : 'Ocupado'
               const contenido = (
                 <>
                   <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.45rem', lineHeight: 1 }}>{fmtHora12(h)}</div>
-                  <div style={{ fontSize: '.72rem', fontWeight: 800, marginTop: 4, color: libre ? C.verde2 : estado === 'pendiente' ? C.ambar : C.muted }}>{etiqueta}</div>
+                  <div style={{ fontSize: '.72rem', fontWeight: 800, marginTop: 4, color: rival ? C.ambar : libre ? C.verde2 : estado === 'pendiente' ? C.ambar : C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{etiqueta}</div>
                 </>
               )
-              const base = { borderRadius: 14, padding: '12px 4px', textAlign: 'center', border: `1.5px solid ${libre ? C.verde : C.borde}`, background: libre ? 'rgba(43,212,108,.10)' : C.bg2, color: libre ? C.texto : C.muted, opacity: libre ? 1 : .6, textDecoration: 'none', display: 'block', transition: 'transform .12s' }
+              const base = { borderRadius: 14, padding: '12px 4px', textAlign: 'center', border: `1.5px solid ${rival ? C.ambar : libre ? C.verde : C.borde}`, background: rival ? 'rgba(255,192,72,.12)' : libre ? 'rgba(43,212,108,.10)' : C.bg2, color: libre ? C.texto : C.muted, opacity: libre ? 1 : .6, textDecoration: 'none', display: 'block', transition: 'transform .12s' }
               return libre
-                ? <Link key={h} className="gmw-hora" to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(cancha || '')}&fecha=${fecha}&hora=${encodeURIComponent(h)}`} style={base}>{contenido}</Link>
+                ? <Link key={h} className="gmw-hora" to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(cancha || '')}&fecha=${fecha}&hora=${encodeURIComponent(h)}${rival ? `&rival=${rival.id}` : ''}`} style={base}>{contenido}</Link>
                 : <div key={h} style={base}>{contenido}</div>
             })}
           </div>
         )}
-        <div style={{ marginTop: 10, color: C.muted, fontSize: '.82rem' }}>Toca un horario libre para reservarlo. Se confirma por WhatsApp con la cancha.</div>
+        <div style={{ marginTop: 10, color: C.muted, fontSize: '.82rem' }}>Toca un horario libre para reservarlo. Se confirma por WhatsApp con la cancha.{canchaActual?.permite_rival ? ' ¿Solo tienes tu equipo? Al reservar escoge "Busco rival".' : ''}</div>
         </div>
       </section>
+
+      {/* ── Equipos buscando rival ── */}
+      {canchas.some(c => c.permite_rival) && (
+        <section style={sec}>
+          <div style={{ fontFamily: FB, fontWeight: 800, color: C.ambar, letterSpacing: '.2em', fontSize: '.85rem' }}>¿TIENES EQUIPO Y NO TIENES CON QUIÉN JUGAR?</div>
+          <h2 style={{ ...titulo, fontSize: '2.4rem', marginTop: 4 }}>Buscan rival</h2>
+          {buscanRival.length === 0 ? (
+            <div style={{ marginTop: 14, background: C.card, border: `1px dashed ${C.borde}`, borderRadius: 18, padding: '16px', color: C.texto2, fontSize: '.92rem', lineHeight: 1.5 }}>
+              Ahorita ningún equipo está buscando rival. Si solo tienes tu equipo, escoge un horario libre y al reservar toca <b style={{ color: C.ambar }}>⚔️ No, busco rival</b>: tu equipo sale aquí y en el flyer, y el horario sigue libre hasta que aparezca rival.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
+              {buscanRival.map(rv => {
+                const c = canchas.find(x => x.slug === rv.cancha)
+                const n = horasBloque(c)
+                const d = new Date(rv.fecha + 'T12:00:00')
+                const dia = rv.fecha === todayStr() ? 'Hoy' : d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '')
+                return (
+                  <Link key={rv.id} to={`/reservar/${escenarioId}?cancha=${encodeURIComponent(rv.cancha)}&fecha=${rv.fecha}&hora=${encodeURIComponent(rv.hora)}&rival=${rv.id}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, background: `linear-gradient(120deg, rgba(255,192,72,.14), ${C.card})`, border: `1.5px solid ${C.ambar}`, borderRadius: 18, padding: '14px 14px', color: C.texto, textDecoration: 'none' }}>
+                    <div style={{ width: 48, height: 48, borderRadius: 14, background: C.ambar, color: '#1a1000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.2rem', flexShrink: 0 }}>VS</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.3rem', textTransform: 'uppercase', lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rv.equipo || 'Un equipo'}</div>
+                      <div style={{ color: C.texto2, fontSize: '.86rem', marginTop: 4 }}>{nombreModalidad(c)} · {dia.charAt(0).toUpperCase() + dia.slice(1)} · {horaChip(rv.hora, n)}</div>
+                    </div>
+                    <span style={{ background: C.ambar, color: '#1a1000', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.88rem', whiteSpace: 'nowrap' }}>Jugar</span>
+                  </Link>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ── Canchas ── */}
       <section style={sec}>
@@ -664,8 +739,8 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(4,14,9,0) 35%, rgba(4,14,9,.92) 100%)' }}/>
               <div style={{ position: 'absolute', left: 16, right: 16, bottom: 14, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, color: C.texto }}>
                 <div>
-                  <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '2rem', textTransform: 'uppercase', lineHeight: .95 }}>Fútbol {numCancha(c)}</div>
-                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{c.nombre} · {fmtMoney(c.precio_hora)} la hora</div>
+                  <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '2rem', textTransform: 'uppercase', lineHeight: .95 }}>{nombreModalidad(c)}</div>
+                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{c.nombre} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
                 </div>
                 <span style={{ background: C.verde2, color: '#04100a', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem', whiteSpace: 'nowrap' }}>Ver horarios</span>
               </div>
@@ -673,10 +748,10 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
           ) : (
             <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
               style={{ display: 'flex', alignItems: 'center', gap: 14, background: `linear-gradient(120deg, ${C.card}, ${C.bg2})`, border: `1px solid ${C.borde}`, borderRadius: 18, padding: '16px 16px', color: C.texto, cursor: 'pointer', textAlign: 'left' }}>
-              <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{(c.nombre || '').replace(/\D/g, '') || '⚽'}</div>
+              <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{c.deporte === 'voley' ? '🏐' : (numCancha(c) || '⚽')}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', lineHeight: 1 }}>{c.nombre}</div>
-                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>Sintética · {fmtMoney(c.precio_hora)} la hora</div>
+                <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(c)}</div>
+                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>{c.deporte === 'voley' ? 'Arena' : 'Sintética'} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
               </div>
               <ChevronRight size={22} color={C.verde}/>
             </button>
@@ -689,7 +764,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         <div style={{ background: `radial-gradient(120% 90% at 100% 0%, rgba(167,255,58,.18), transparent 60%), ${C.card}`, border: `1px solid ${C.borde}`, borderRadius: 22, padding: '20px 16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: C.verde2, fontFamily: FB, fontWeight: 800, letterSpacing: '.16em', fontSize: '.82rem' }}><Share2 size={16}/> PARA TUS REDES</div>
           <h2 style={{ ...titulo, fontSize: '2.1rem', marginTop: 6 }}>Flyer de horarios disponibles</h2>
-          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>Escoge el día y descarga una imagen lista para historias con los horarios libres de cada cancha.</div>
+          <div style={{ color: C.texto2, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>Escoge el día y descarga una imagen lista para historias con los horarios libres de cada cancha y los equipos que buscan rival.</div>
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '14px -16px 0', padding: '0 16px 4px', scrollbarWidth: 'none' }}>
             {diasFlyer.map(d => {
               const act = d.iso === fechaFlyer
