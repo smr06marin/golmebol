@@ -399,3 +399,24 @@ drop trigger if exists prest_hist_acuerdos on public.prest_acuerdos;
 create trigger prest_hist_acuerdos after insert or update or delete on public.prest_acuerdos
   for each row execute function public.prest_registrar_cambio();
 
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- GASTOS (gasolina, compras, otros) para la contabilidad del mes:
+-- ganancia por intereses − gastos = ganancia libre.
+-- ═══════════════════════════════════════════════════════════════════════════
+create table if not exists public.prest_gastos (
+  id          uuid primary key default gen_random_uuid(),
+  fecha       date not null default ((now() at time zone 'America/Bogota')::date),
+  categoria   text not null default 'otros' check (categoria in ('gasolina', 'compras', 'otros')),
+  valor       numeric(14,0) not null check (valor > 0),
+  nota        text,
+  creado_por  text default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+create index if not exists prest_gastos_fecha_idx on public.prest_gastos(fecha);
+alter table public.prest_gastos enable row level security;
+revoke all on public.prest_gastos from anon;
+grant select, insert, update, delete on public.prest_gastos to authenticated;
+drop policy if exists prest_gastos_admin on public.prest_gastos;
+create policy prest_gastos_admin on public.prest_gastos for all to authenticated
+  using (public.prest_es_admin()) with check (public.prest_es_admin());

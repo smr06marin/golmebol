@@ -1433,6 +1433,191 @@ function VentanaEditar({ prestamo, cliente, pagos, clientes, onCerrar, onGuardad
 }
 
 // ═══════════════════════ Página ═══════════════════════
+// ═══════════════════════ Gastos y ganancias del mes ═══════════════════════
+// Ganancia por intereses = la parte de cada pago que es interés (o recargo), no el capital.
+// Ganancia libre = intereses − gastos. Aparte, cuánta plata entró y salió de verdad en el mes.
+const CATEG_GASTO = [
+  { k: 'gasolina', t: 'Gasolina', icono: '⛽', ej: 'Ej: tanqueada moto' },
+  { k: 'compras', t: 'Compras', icono: '🛒', ej: 'Ej: cuaderno, recarga' },
+  { k: 'otros', t: 'Otros', icono: '📦', ej: 'Ej: arreglo moto' },
+]
+const CATEG_TXT = Object.fromEntries(CATEG_GASTO.map(c => [c.k, c]))
+const MESES_NOM = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const nombreMes = m => { const [a, n] = m.split('-').map(Number); return `${MESES_NOM[n - 1]} ${a}` }
+const moverMes = (m, d) => { const [a, n] = m.split('-').map(Number); const t = a * 12 + (n - 1) + d; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
+const MEDIO_NO_CAJA = new Set(['anterior', 'renovacion'])
+
+function resumenMes(mes, prestamos, pagos, gastos) {
+  const enMes = f => String(f || '').slice(0, 7) === mes
+  const porId = new Map(prestamos.map(p => [p.id, p]))
+  let cobrado = 0, intereses = 0
+  pagos.forEach(pg => {
+    if (!enMes(pg.fecha)) return
+    const p = porId.get(pg.prestamo_id)
+    if (!p) return
+    const medios = Array.isArray(pg.medios) && pg.medios.length ? pg.medios : [{ medio: 'efectivo', valor: pg.valor }]
+    const antes = medios.filter(m => m.medio === 'anterior').reduce((s, m) => s + Number(m.valor || 0), 0)
+    cobrado += medios.filter(m => !MEDIO_NO_CAJA.has(m.medio)).reduce((s, m) => s + Number(m.valor || 0), 0)
+    const monto = Number(p.monto) || 0
+    const total = (Number(p.total) || monto) + (p.recargos || []).reduce((s, r) => s + Number(r.valor || 0), 0)
+    const valor = Math.max(0, Number(pg.valor || 0) - antes) // lo pagado antes de la app no cuenta en este mes
+    if (total > 0) intereses += valor * (total - monto) / total
+  })
+  const prestadoLista = prestamos.filter(p => enMes(p.fecha_prestamo))
+  const prestado = prestadoLista.reduce((s, p) => s + Number(p.entregado ?? p.monto ?? 0), 0)
+  const delMes = gastos.filter(g => enMes(g.fecha))
+  const totalGastos = delMes.reduce((s, g) => s + Number(g.valor || 0), 0)
+  const porCateg = Object.fromEntries(CATEG_GASTO.map(c => [c.k, delMes.filter(g => g.categoria === c.k).reduce((s, g) => s + Number(g.valor || 0), 0)]))
+  return {
+    cobrado: Math.round(cobrado), intereses: Math.round(intereses), prestado, numPrestamos: prestadoLista.length,
+    gastos: totalGastos, porCateg, lista: [...delMes].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.created_at || '').localeCompare(a.created_at || '')),
+    libre: Math.round(intereses) - totalGastos, caja: Math.round(cobrado) - prestado - totalGastos,
+  }
+}
+
+function FilaConta({ icono, texto, valor, signo, color, fuerte }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderTop: `1px solid ${C.borde}` }}>
+      <span style={{ width: 26, textAlign: 'center', fontSize: '1.1rem' }}>{icono}</span>
+      <span style={{ flex: 1, color: C.texto2, fontWeight: fuerte ? 800 : 600 }}>{texto}</span>
+      <span style={{ fontWeight: 900, color: color || C.texto, fontSize: fuerte ? '1.1rem' : '1rem', whiteSpace: 'nowrap' }}>{signo}{pesos(Math.abs(valor))}</span>
+    </div>
+  )
+}
+
+function VentanaContabilidad({ prestamos, pagos, gastos, sinTabla, onCerrar, onCambio }) {
+  const [mes, setMes] = useState(hoyCol().slice(0, 7))
+  const [form, setForm] = useState(false)
+  const [valor, setValor] = useState('')
+  const [categoria, setCategoria] = useState('gasolina')
+  const [fechaG, setFechaG] = useState(hoyCol())
+  const [nota, setNota] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const [borrar, setBorrar] = useState(null)
+  const r = useMemo(() => resumenMes(mes, prestamos, pagos, gastos), [mes, prestamos, pagos, gastos])
+  const esteMes = mes === hoyCol().slice(0, 7)
+
+  async function guardar() {
+    const v = soloNumero(valor)
+    if (!v) return setError('Escribe cuánto fue el gasto')
+    setGuardando(true); setError('')
+    const { error: err } = await supabase.from('prest_gastos').insert({ fecha: fechaG, categoria, valor: v, nota: nota.trim() || null })
+    setGuardando(false)
+    if (err) return setError(msgGuardado(err, 'No se pudo guardar el gasto'))
+    setValor(''); setNota(''); setForm(false); setMes(fechaG.slice(0, 7))
+    onCambio()
+  }
+  async function eliminar(id) {
+    const { error: err } = await supabase.from('prest_gastos').delete().eq('id', id)
+    setBorrar(null)
+    if (err) return setError(msgGuardado(err, 'No se pudo borrar el gasto'))
+    onCambio()
+  }
+
+  return (
+    <Ventana titulo="📊 Gastos y ganancias" onCerrar={onCerrar}>
+      {sinTabla && (
+        <div style={{ padding: 12, borderRadius: 14, background: C.ambarSuave, color: C.ambar, fontWeight: 700, fontSize: '.9rem', margin: '6px 0 10px' }}>
+          Para anotar gastos falta correr la última versión de migracion_prestamos_lorena.sql en Supabase.
+        </div>
+      )}
+      <div style={{ ...caja, padding: 8, display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+        <button type="button" aria-label="Mes anterior" onClick={() => setMes(moverMes(mes, -1))} style={{ ...btn(C.moradoSuave, C.morado), width: 48, padding: 0, fontSize: '1.4rem' }}>‹</button>
+        <div style={{ flex: 1, textAlign: 'center', fontWeight: 900, fontSize: '1.15rem' }}>{nombreMes(mes)}{esteMes ? <div style={{ fontSize: '.75rem', color: C.muted, fontWeight: 700 }}>este mes</div> : null}</div>
+        <button type="button" aria-label="Mes siguiente" onClick={() => setMes(moverMes(mes, 1))} disabled={esteMes} style={{ ...btn(C.moradoSuave, C.morado), width: 48, padding: 0, fontSize: '1.4rem', opacity: esteMes ? .35 : 1 }}>›</button>
+      </div>
+
+      {/* Ganancia libre */}
+      <div style={{ ...caja, padding: 16, marginTop: 12, textAlign: 'center', background: r.libre >= 0 ? C.verdeSuave : C.rojoSuave, borderColor: r.libre >= 0 ? '#bfe6cf' : '#f5c2c2' }}>
+        <div style={{ fontWeight: 800, color: C.texto2, fontSize: '.9rem' }}>Ganancia libre del mes</div>
+        <div style={{ fontWeight: 900, fontSize: '2.2rem', color: r.libre >= 0 ? C.verde : C.rojo, lineHeight: 1.15 }}>{r.libre < 0 ? '−' : ''}{pesos(Math.abs(r.libre))}</div>
+        <div style={{ color: C.texto2, fontSize: '.85rem' }}>Intereses ganados {pesos(r.intereses)} − gastos {pesos(r.gastos)}</div>
+      </div>
+
+      {/* Plata que entró y salió */}
+      <div style={{ ...caja, padding: '10px 14px', marginTop: 12 }}>
+        <div style={{ fontWeight: 900, padding: '2px 0 8px' }}>Plata del mes</div>
+        <FilaConta icono="💰" texto="Entró (cobros)" valor={r.cobrado} signo="+" color={C.verde}/>
+        <FilaConta icono="📤" texto={`Se prestó${r.numPrestamos ? ` (${r.numPrestamos})` : ''}`} valor={r.prestado} signo="−" color={C.morado}/>
+        <FilaConta icono="💸" texto="Gastos" valor={r.gastos} signo="−" color={C.rojo}/>
+        <FilaConta icono="🏦" texto="Quedó en caja" valor={r.caja} signo={r.caja < 0 ? '−' : ''} color={r.caja < 0 ? C.rojo : C.texto} fuerte/>
+        <div style={{ color: C.muted, fontSize: '.78rem', marginTop: 6, lineHeight: 1.4 }}>Las renovaciones y lo pagado antes de pasar a la app no cuentan como plata que entró. En lo prestado se cuenta lo que de verdad se entregó.</div>
+      </div>
+
+      {/* Gastos */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '18px 0 8px' }}>
+        <h3 style={{ margin: 0, flex: 1, color: C.texto }}>Gastos de {MESES_NOM[Number(mes.slice(5)) - 1].toLowerCase()}</h3>
+        {!form && <button type="button" onClick={() => { setForm(true); setError(''); if (!esteMes) setFechaG(`${mes}-01`); else setFechaG(hoyCol()) }} disabled={sinTabla} style={{ ...btn(C.rojo), height: 44, fontSize: '.98rem', opacity: sinTabla ? .5 : 1 }}>＋ Anotar gasto</button>}
+      </div>
+
+      {form && (
+        <div style={{ ...caja, padding: 14, marginBottom: 12, borderColor: C.rojo }}>
+          <label style={{ ...etiqueta, marginTop: 0 }}>¿En qué fue?</label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {CATEG_GASTO.map(c => (
+              <button key={c.k} type="button" onClick={() => setCategoria(c.k)}
+                style={{ height: 64, borderRadius: 14, border: `2px solid ${categoria === c.k ? C.rojo : C.borde}`, background: categoria === c.k ? C.rojoSuave : '#fff', color: C.texto, fontWeight: 800, cursor: 'pointer', fontSize: '.95rem' }}>
+                <div style={{ fontSize: '1.3rem' }}>{c.icono}</div>{c.t}
+              </button>
+            ))}
+          </div>
+          <label style={etiqueta}>¿Cuánto fue?</label>
+          <input inputMode="numeric" value={conPuntos(valor)} onChange={ev => setValor(ev.target.value)} placeholder="$ 0" style={{ ...input, fontSize: '1.3rem', fontWeight: 800 }} autoFocus/>
+          <label style={etiqueta}>Fecha</label>
+          <input type="date" value={fechaG} max={hoyCol()} onChange={ev => setFechaG(ev.target.value || hoyCol())} style={input}/>
+          <label style={etiqueta}>Nota (opcional)</label>
+          <input value={nota} onChange={ev => setNota(ev.target.value)} maxLength={120} placeholder={CATEG_TXT[categoria]?.ej} style={input}/>
+          {error && <div style={{ color: C.rojo, fontWeight: 700, marginTop: 10 }}>{error}</div>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <button type="button" onClick={() => { setForm(false); setError('') }} style={{ ...btn('#fff', C.texto), border: `1.5px solid ${C.borde}`, flex: 1 }}>Cancelar</button>
+            <button type="button" onClick={guardar} disabled={guardando} style={{ ...btn(C.rojo), flex: 2 }}>{guardando ? 'Guardando…' : 'Guardar gasto'}</button>
+          </div>
+        </div>
+      )}
+      {!form && error && <div style={{ color: C.rojo, fontWeight: 700, marginBottom: 10 }}>{error}</div>}
+
+      {r.gastos > 0 && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          {CATEG_GASTO.filter(c => r.porCateg[c.k] > 0).map(c => (
+            <span key={c.k} style={{ padding: '7px 11px', borderRadius: 999, background: '#fff', border: `1px solid ${C.borde}`, fontWeight: 800, fontSize: '.9rem' }}>{c.icono} {c.t} {pesos(r.porCateg[c.k])}</span>
+          ))}
+        </div>
+      )}
+
+      {r.lista.length === 0 ? (
+        <div style={{ ...caja, padding: 16, textAlign: 'center', color: C.muted }}>No hay gastos anotados en este mes.</div>
+      ) : (
+        <div style={{ ...caja, padding: '4px 14px' }}>
+          {r.lista.map((g, i) => {
+            const c = CATEG_TXT[g.categoria] || CATEG_TXT.otros
+            return (
+              <div key={g.id} style={{ padding: '10px 0', borderTop: i ? `1px solid ${C.borde}` : 'none' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: '1.3rem', width: 28, textAlign: 'center' }}>{c.icono}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 800 }}>{c.t}{g.nota ? <span style={{ fontWeight: 600, color: C.texto2 }}> · {g.nota}</span> : null}</div>
+                    <div style={{ color: C.muted, fontSize: '.82rem' }}>{fechaCorta(g.fecha)}</div>
+                  </div>
+                  <span style={{ fontWeight: 900, color: C.rojo, whiteSpace: 'nowrap' }}>−{pesos(g.valor)}</span>
+                  <button type="button" aria-label="Borrar gasto" onClick={() => setBorrar(borrar === g.id ? null : g.id)} style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${C.borde}`, background: '#fff', cursor: 'pointer', fontSize: '1rem' }}>🗑️</button>
+                </div>
+                {borrar === g.id && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, padding: 10, borderRadius: 12, background: C.rojoSuave }}>
+                    <span style={{ flex: 1, fontWeight: 700, color: C.rojo, fontSize: '.92rem' }}>¿Borrar este gasto?</span>
+                    <button type="button" onClick={() => setBorrar(null)} style={{ ...btn('#fff', C.texto), height: 40, fontSize: '.9rem', border: `1px solid ${C.borde}` }}>No</button>
+                    <button type="button" onClick={() => eliminar(g.id)} style={{ ...btn(C.rojo), height: 40, fontSize: '.9rem' }}>Sí, borrar</button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </Ventana>
+  )
+}
+
 export default function PrestamosPage() {
   const navigate = useNavigate()
   const [sesion, setSesion] = useState(undefined) // undefined = cargando
@@ -1460,6 +1645,9 @@ export default function PrestamosPage() {
   const [editarId, setEditarId] = useState(null)
   const [renovarId, setRenovarId] = useState(null)
   const [verEjercicio, setVerEjercicio] = useState(false)
+  const [gastos, setGastos] = useState([])
+  const [sinTablaGastos, setSinTablaGastos] = useState(false)
+  const [verConta, setVerConta] = useState(false)
   const [deshacer, setDeshacer] = useState(null) // { id, texto }
 
   useEffect(() => {
@@ -1478,8 +1666,10 @@ export default function PrestamosPage() {
   }, [emailSesion])
   const tieneAcceso = acceso && acceso.email === emailSesion ? acceso.ok : null
 
+  const resumenDelMes = useMemo(() => resumenMes(hoyCol().slice(0, 7), prestamos, pagos, gastos), [prestamos, pagos, gastos])
+
   const cargar = useCallback(async () => {
-    const [c, p, g, n, k, rc, ub, ac] = await Promise.all([
+    const [c, p, g, n, k, rc, ub, ac, gs] = await Promise.all([
       supabase.from('prest_clientes').select('*').order('nombre'),
       supabase.from('prest_prestamos').select('*').neq('estado', 'anulado').order('created_at'),
       supabase.from('prest_pagos').select('*').order('fecha'),
@@ -1488,7 +1678,9 @@ export default function PrestamosPage() {
       supabase.from('prest_recargos').select('*').order('fecha'),
       supabase.from('prest_ubicaciones').select('*').order('created_at'),
       supabase.from('prest_acuerdos').select('*').gte('fecha_cobro', sumarDias(hoyCol(), -60)).order('created_at'),
+      supabase.from('prest_gastos').select('*').order('fecha'),
     ])
+    setGastos(gs.error ? [] : (gs.data || [])); setSinTablaGastos(!!gs.error)
     setAcuerdos(ac.error ? [] : (ac.data || []))
     setUbicaciones(ub.error ? [] : (ub.data || []))
     const recargos = rc.error ? [] : (rc.data || [])
@@ -1628,6 +1820,17 @@ export default function PrestamosPage() {
           <button type="button" onClick={() => setVerEjercicio(true)} style={{ ...btn(C.ambarSuave, C.ambar), height: 42, fontSize: '.95rem', padding: '0 12px' }}>🧮 Ejercicio</button>
           <button type="button" onClick={async () => { await supabase.auth.signOut(); navigate('/jugador/login', { replace: true }) }} style={{ ...btn('#fff', C.texto2), height: 42, border: `1px solid ${C.borde}`, fontSize: '.9rem', padding: '0 12px' }}>Salir</button>
         </div>
+
+        {/* Gastos y ganancias del mes */}
+        <button type="button" onClick={() => setVerConta(true)}
+          style={{ ...caja, width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', marginBottom: 10, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+          <span style={{ width: 42, height: 42, borderRadius: 12, background: C.verdeSuave, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', flexShrink: 0 }}>📊</span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontWeight: 900, color: C.texto }}>Gastos y ganancias</span>
+            <span style={{ display: 'block', color: C.texto2, fontSize: '.85rem' }}>Ganancia libre de {MESES_NOM[Number(hoyCol().slice(5, 7)) - 1].toLowerCase()}: <b style={{ color: resumenDelMes.libre >= 0 ? C.verde : C.rojo }}>{resumenDelMes.libre < 0 ? '−' : ''}{pesos(Math.abs(resumenDelMes.libre))}</b></span>
+          </span>
+          <span style={{ color: C.morado, fontWeight: 900, fontSize: '1.3rem' }}>›</span>
+        </button>
 
         {/* Día de la planilla */}
         <div style={{ ...caja, padding: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1797,6 +2000,7 @@ export default function PrestamosPage() {
       )}
 
       {verEjercicio && <Ejercicio onCerrar={() => setVerEjercicio(false)}/>}
+      {verConta && <VentanaContabilidad prestamos={prestamos} pagos={pagos} gastos={gastos} sinTabla={sinTablaGastos} onCerrar={() => setVerConta(false)} onCambio={cargar}/>}
       {editarId && prestamos.find(x => x.id === editarId) && (() => {
         const pr = prestamos.find(x => x.id === editarId)
         return <VentanaEditar prestamo={pr} cliente={porCliente[pr.cliente_id]} pagos={pagosDe[pr.id] || []} clientes={clientes}
