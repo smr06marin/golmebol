@@ -591,9 +591,15 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
     await supabase.from('prest_pagos').delete().eq('id', p.id)
     setBorrando(null); onCambio()
   }
+  // Eliminar cliente: el préstamo queda anulado (sale de la planilla, la ruta, los cobros y el PDF).
+  // No se borra de la base: el registro queda guardado por si se necesita revisar.
+  const [confirmarBorrar, setConfirmarBorrar] = useState(false)
+  const [borrandoCliente, setBorrandoCliente] = useState(false)
   async function anular() {
-    if (!window.confirm('¿Anular este préstamo? Ya no saldrá en la planilla. Queda en el historial.')) return
-    await supabase.from('prest_prestamos').update({ estado: 'anulado' }).eq('id', prestamo.id)
+    setBorrandoCliente(true)
+    const { error } = await supabase.from('prest_prestamos').update({ estado: 'anulado' }).eq('id', prestamo.id)
+    setBorrandoCliente(false)
+    if (error) { window.alert('No se pudo eliminar. Revisa el internet e intenta otra vez.'); return }
     onCambio(); onCerrar()
   }
 
@@ -698,9 +704,31 @@ function Detalle({ prestamo, cliente, pagos, noPagos = [], fecha, onCerrar, onPa
       <h3 style={{ margin: '20px 0 8px', color: C.texto }}>Editar</h3>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" onClick={onEditar} style={{ ...btn(C.morado), flex: 1 }}>✏️ Editar todo</button>
-        {prestamo.estado !== 'anulado' && <button type="button" onClick={anular} style={{ ...btn('#fff', C.rojo), border: `1.5px solid ${C.rojo}` }}>Anular</button>}
       </div>
       <div style={{ color: C.muted, fontSize: '.82rem', marginTop: 6 }}>Nombre, celular, valor, interés, forma de pago, día de recogida, fechas y nota. Antes de guardar te muestra qué cambia.</div>
+
+      {prestamo.estado !== 'anulado' && (
+        <div style={{ marginTop: 18, padding: 14, borderRadius: 14, border: `1.5px solid ${C.rojo}`, background: confirmarBorrar ? C.rojoSuave : '#fff' }}>
+          {!confirmarBorrar ? (
+            <>
+              <button type="button" onClick={() => setConfirmarBorrar(true)} style={{ ...btn('#fff', C.rojo), border: `1.5px solid ${C.rojo}`, width: '100%' }}>🗑️ Eliminar cliente</button>
+              <div style={{ color: C.muted, fontSize: '.82rem', marginTop: 6 }}>Para quitar de la lista a un cliente que se creó por error o que ya no va. Sale de la planilla, de la ruta y de los cobros.</div>
+            </>
+          ) : (
+            <>
+              <div style={{ fontWeight: 800, color: C.rojo, fontSize: '1rem' }}>¿Eliminar a {cliente?.nombre || 'este cliente'}?</div>
+              <div style={{ color: C.texto, fontSize: '.92rem', marginTop: 6, lineHeight: 1.45 }}>
+                {e.saldo > 0 ? <>Todavía debe <b>{pesos(e.saldo)}</b>. </> : null}
+                Ya no va a salir en la planilla, la ruta, los cobros ni el PDF. <b>No se puede deshacer desde aquí.</b>
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button type="button" onClick={() => setConfirmarBorrar(false)} disabled={borrandoCliente} style={{ ...btn('#fff', C.texto), border: `1.5px solid ${C.borde || '#ddd'}`, flex: 1 }}>Cancelar</button>
+                <button type="button" onClick={anular} disabled={borrandoCliente} style={{ ...btn(C.rojo), flex: 1 }}>{borrandoCliente ? 'Eliminando…' : 'Sí, eliminar'}</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <h3 style={{ margin: '20px 0 8px', color: C.texto }}>Historial de cambios</h3>
       <div style={{ display: 'grid', gap: 4 }}>
