@@ -217,7 +217,7 @@ export default function ReservarEscenarioPage() {
     </div>
   )
 
-  const horas = getHours(escenario)
+  const horas = getHours(escenario, canchaObj) // cada cancha con su horario (fútbol 11: solo de día)
   // Un mes hacia adelante (la web del escenario deja escoger hasta 30 días o cualquier otra fecha)
   const diasBase = proximosDias(31)
   const dias = diasBase.some(d => d.iso === fecha) ? diasBase : [...diasBase, { iso: fecha, etiqueta: fmtDate(fecha).split(' ')[0].replace('.', ''), num: Number(fecha.slice(8)), mes: fmtDate(fecha).split(' ').pop().replace('.', '') }]

@@ -77,9 +77,10 @@ export function proximasFechasDiaSemana(diaSemana, n = 8, semanasMax = 12) {
 }
 
 // Horas del día según la config de apertura/cierre del escenario (default 8-22 si aún no tiene config).
-export function getHours(escenario) {
-  const apertura = escenario?.hora_apertura ?? 8
-  const cierre = escenario?.hora_cierre ?? 22
+// Si se pasa la cancha y tiene su propio horario (ej. fútbol 11 sin luz: 8 a.m. a 6 p.m.), manda el de la cancha.
+export function getHours(escenario, cancha = null) {
+  const apertura = cancha?.hora_apertura ?? escenario?.hora_apertura ?? 8
+  const cierre = cancha?.hora_cierre ?? escenario?.hora_cierre ?? 22
   const arr = []
   for (let h = apertura; h < cierre; h++) arr.push(String(h).padStart(2, '0') + ':00')
   return arr
@@ -174,8 +175,9 @@ export function intervalosSolapan(horaA, duracionA, horaB, duracionB) {
 // el encargado haya creado.
 export function allSlotsForDate(escenario, canchas, reservas, fecha) {
   const slots = []
-  ;(canchas || []).forEach(({ slug }) => {
-    getHours(escenario).forEach(h => {
+  ;(canchas || []).forEach(c => {
+    const { slug } = c
+    getHours(escenario, c).forEach(h => {
       slots.push({ cancha: slug, hora: h, estado: slotEstado(reservas, slug, fecha, h) })
     })
   })

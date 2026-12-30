@@ -34,8 +34,8 @@ function horaPasada(fecha, hora) {
 // Horas libres de cada cancha. En las canchas por bloque (vóley, fútbol 11) solo cuentan las horas
 // donde caben las 2 horas seguidas. `rivales`: hora → equipo que está buscando rival a esa hora.
 function libresDelDia(escenario, canchas, reservas, fecha) {
-  const horas = getHours(escenario)
   return canchas.map(c => {
+    const horas = getHours(escenario, c) // cada cancha con su horario (fútbol 11 solo de día)
     const n = horasBloque(c)
     const hs = horas.filter(h => !horaPasada(fecha, h) && slotEstado(reservas, c.slug, fecha, h) === 'libre' && (n === 1 || horasSeguidasLibres(reservas, c.slug, fecha, horas, h, n) >= n))
     const rivales = {}
@@ -49,7 +49,7 @@ function horaChip(h, n = 1) {
   const a = parseInt(h, 10), b = (a + n) % 24
   const h12 = x => ((x + 11) % 12) + 1
   const suf = x => (x >= 12 && x < 24 ? 'p.m.' : 'a.m.')
-  return n > 1 ? `${h12(a)}-${h12(b)} ${suf(a)}` : `${h12(a)} ${suf(a)}`
+  return n > 1 ? `${h12(a)}-${h12(b)} ${b === 0 ? 'p.m.' : suf(b)}` : `${h12(a)} ${suf(a)}`
 }
 
 // ── Balón real (3 capas livianas: diseño que gira + sombra y brillo fijos = se ve en 3D) ──
@@ -162,7 +162,7 @@ async function crearFlyer({ escenario, libres, fecha, link, logoUrl }) {
   // Logo
   let y = 70
   if (logo) {
-    const lw = 430, lh = lw * logo.height / logo.width
+    const lw = libres.length > 3 ? 320 : 430, lh = lw * logo.height / logo.width // con muchas canchas, logo más pequeño para que quepan todas
     g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30; g.shadowOffsetY = 10
     g.drawImage(logo, (W - lw) / 2, y, lw, lh); g.restore()
     y += lh + 30
@@ -205,10 +205,10 @@ async function crearFlyer({ escenario, libres, fecha, link, logoUrl }) {
     y += 50
   }
   const lista = libres.slice(0, 5)
-  const porFila = 4, pad = 28, gapChip = 14, gapCard = 24
+  const porFila = 5, pad = 28, gapChip = 12, gapCard = 22
   const filasDe = x => Math.max(1, Math.ceil(x.horas.length / porFila))
   const natural = lista.reduce((t, x) => t + 104 + filasDe(x) * (86 + gapChip) + pad, 0) + gapCard * Math.max(0, lista.length - 1)
-  const k = Math.max(.55, Math.min(1, (telY - 40 - y) / natural))
+  const k = Math.max(.42, Math.min(1, (telY - 40 - y) / natural))
   const head = 104 * k, chipH = 86 * k, gch = gapChip * k
   const cw = W - M * 2
   const chipW = (cw - pad * 2 - gapChip * (porFila - 1)) / porFila
@@ -281,7 +281,7 @@ const WEB_FOTOS = {
       src: '/escenarios/elgol/mapa.webp', w: 1276, h: 1145,
       zonas: { 5: [[185, 412], [600, 410], [612, 905], [92, 908]], 7: [[676, 258], [1093, 258], [1212, 946], [655, 946]] }, // 7 = la grande (rayada), 5 = la pequeña
     },
-    cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp', 11: '/escenarios/elgol/cancha-11.webp', voley: '/escenarios/elgol/cancha-voley.webp' }, // (los archivos de 5 y 7 quedaron con el nombre cruzado)
+    cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp', 11: '/escenarios/elgol/cancha-11-dia.webp', voley: '/escenarios/elgol/cancha-voley.webp' }, // (los archivos de 5 y 7 quedaron con el nombre cruzado)
     referencia: ['11', 'voley'], // fotos hechas con IA mientras llegan las reales: llevan "Imagen de referencia"
     ubicacion: { lat: 4.5356875, lng: -75.7065625, link: 'https://maps.app.goo.gl/DZLEw7Z5DoLDdrCK9' },
     galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
@@ -289,13 +289,19 @@ const WEB_FOTOS = {
 }
 const numCancha = c => (c?.deporte === 'voley' ? '' : (String(c?.nombre || '').match(/\d+/) || [''])[0])
 const claveFoto = c => (c?.deporte === 'voley' ? 'voley' : numCancha(c))
+const superficieTxt = c => (c?.superficie === 'natural' ? 'Pasto natural' : c?.superficie === 'arena' || c?.deporte === 'voley' ? 'Arena' : 'Sintética')
+// "8 a.m. a 6 p.m." (para las canchas con horario propio)
+function horarioCancha(c) {
+  const t = n => { const h = ((n % 24) + 11) % 12 + 1; return `${h} ${n % 24 >= 12 ? 'p.m.' : 'a.m.'}` }
+  return `${t(c.hora_apertura)} a ${t(c.hora_cierre ?? 24)}`
+}
 
 // "CANCHAS SINTÉTICAS · FÚTBOL 5 · 7 · 11 · VÓLEY PLAYA"
 function subtituloCanchas(canchas) {
   const nums = [...new Set((canchas || []).map(numCancha).filter(Boolean))].sort((a, b) => a - b)
   const voley = (canchas || []).some(c => c.deporte === 'voley')
   if (!nums.length && !voley) return 'CANCHAS SINTÉTICAS · FÚTBOL 5 Y FÚTBOL 7'
-  return ['CANCHAS SINTÉTICAS', nums.length ? `FÚTBOL ${nums.join(' · ')}` : '', voley ? 'VÓLEY PLAYA' : ''].filter(Boolean).join(' · ')
+  return [nums.length ? `FÚTBOL ${nums.join(' · ')}` : '', voley ? 'VÓLEY PLAYA' : ''].filter(Boolean).join(' · ')
 }
 
 // Portada: las fotos pasan solas con zoom lento (efecto cine) y se mueven un poco con el scroll
@@ -328,8 +334,11 @@ function HeroFotos({ fotos, fallback }) {
 }
 
 // Selector interactivo sobre la foto aérea: la cancha escogida se ilumina y la otra se oscurece
-function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha }) {
+function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha, fotosCancha = {} }) {
   const zonas = canchas.map(c => ({ c, pts: mapa.zonas[numCancha(c)] })).filter(z => z.pts)
+  // canchas que no salen en la foto aérea (fútbol 11, vóley): van como fotos tocables pegadas abajo
+  const extras = canchas.filter(c => !mapa.zonas[numCancha(c)])
+  const extraActiva = extras.some(c => c.slug === cancha)
   if (!zonas.length) return null
   const rect = `M0 0H${mapa.w}V${mapa.h}H0Z`
   const poli = pts => 'M' + pts.map(p => p.join(' ')).join('L') + 'Z'
@@ -338,6 +347,8 @@ function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha }) {
     <div style={{ position: 'relative', marginTop: 16, borderRadius: 22, overflow: 'hidden', border: `1px solid ${C.borde}`, boxShadow: '0 18px 40px rgba(0,0,0,.45)' }}>
       <svg viewBox={`0 0 ${mapa.w} ${mapa.h}`} style={{ display: 'block', width: '100%', height: 'auto', background: '#020604' }}>
         <image href={mapa.src} x="0" y="0" width={mapa.w} height={mapa.h} preserveAspectRatio="xMidYMid slice"/>
+        {/* si la escogida es una de abajo, la foto aérea se oscurece completa */}
+        <rect x="0" y="0" width={mapa.w} height={mapa.h} fill="rgba(2,8,5,.62)" style={{ opacity: extraActiva ? 1 : 0, transition: 'opacity .45s ease', pointerEvents: 'none' }}/>
         {/* oscurece todo menos la cancha escogida */}
         {zonas.map(({ c, pts }) => (
           <path key={'o' + c.slug} d={rect + poli(pts)} fillRule="evenodd" fill="rgba(2,8,5,.62)"
@@ -360,6 +371,26 @@ function MapaCanchas({ mapa, canchas, cancha, onElegir, libresPorCancha }) {
           )
         })}
       </svg>
+      {extras.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(extras.length, 2)}, 1fr)`, gap: 3, background: '#020604', paddingTop: 3 }}>
+          {extras.map(c => {
+            const act = c.slug === cancha
+            const libres = libresPorCancha[c.slug] ?? 0
+            const foto = fotosCancha[claveFoto(c)]
+            return (
+              <button key={c.slug} type="button" onClick={() => onElegir(c.slug)}
+                style={{ position: 'relative', aspectRatio: '16 / 9', border: 'none', padding: 0, cursor: 'pointer', overflow: 'hidden', background: C.card,
+                  outline: act ? `4px solid ${C.verde2}` : 'none', outlineOffset: -4, boxShadow: act ? 'inset 0 0 24px rgba(167,255,58,.45)' : 'none' }}>
+                {foto && <img src={foto} alt={nombreModalidad(c)} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: act ? 'none' : 'brightness(.62)', transition: 'filter .35s ease' }}/>}
+                <span style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', background: act ? C.verde2 : 'rgba(4,14,9,.82)', border: act ? 'none' : '1.5px solid rgba(255,255,255,.4)', borderRadius: 10, padding: '5px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  <span style={{ display: 'block', fontFamily: FD, fontWeight: 900, fontSize: '1rem', lineHeight: 1, color: act ? '#04100a' : '#fff', textTransform: 'uppercase' }}>{nombreModalidad(c)}</span>
+                  <span style={{ display: 'block', fontFamily: FB, fontWeight: 800, fontSize: '.78rem', color: act ? '#04100a' : C.verde2, marginTop: 2 }}>{libres ? `${libres} ${libres === 1 ? 'libre' : 'libres'}` : 'Sin libres'}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div style={{ position: 'absolute', left: 12, top: 12, background: 'rgba(4,14,9,.8)', border: `1px solid ${C.borde}`, color: C.texto2, borderRadius: 999, padding: '5px 10px', fontSize: '.74rem', fontWeight: 800, backdropFilter: 'blur(6px)' }}>
         Toca una cancha
       </div>
@@ -495,9 +526,12 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
   }, [escenario?.name])
 
   const cancha = canchaSel || canchas[0]?.slug || null
-  const horas = getHours(escenario)
+  const horas = getHours(escenario, canchas.find(c => c.slug === cancha))
   const nombre = escenario?.name || 'Complejo Deportivo El Gol'
-  const abre = fmtHora12(horas[0]), cierra = fmtHora12(String((parseInt(horas[horas.length - 1], 10) + 1) % 24).padStart(2, '0') + ':00')
+  // abre / cierra del complejo: la primera y la última hora de todas las canchas
+  const todasHoras = canchas.length ? canchas.flatMap(c => getHours(escenario, c)).map(h => parseInt(h, 10)) : horas.map(h => parseInt(h, 10))
+  const hh = n => String(n % 24).padStart(2, '0') + ':00'
+  const abre = fmtHora12(hh(Math.min(...todasHoras))), cierra = fmtHora12(hh(Math.max(...todasHoras) + 1))
   const wa = escenario?.whatsapp ? `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent('Hola, quiero reservar una cancha en ' + nombre)}` : null
   const mapa = fotos?.ubicacion?.link || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(nombre + ' ' + (escenario?.city || 'Armenia') + ' Quindío')}`
   const link = `golmebol.com/${slugWeb}`
@@ -644,12 +678,17 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
         {variasCanchas && <PasoTitulo n={2} texto="Escoge la cancha"/>}
         <div style={{ height: 10 }}/>
         {fotos?.mapa && canchas.length > 0 && (
-          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha}/>
+          <MapaCanchas mapa={fotos.mapa} canchas={canchas} cancha={cancha} onElegir={setCanchaSel} libresPorCancha={libresPorCancha} fotosCancha={fotos.cancha}/>
         )}
         {canchaActual && (
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginTop: 12 }}>
-            <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(canchaActual)}{numCancha(canchaActual) ? <span style={{ color: C.muted, fontSize: '1rem', fontFamily: FB }}> · {canchaActual.nombre}</span> : null}</div>
-            <div style={{ color: C.verde2, fontWeight: 800, fontSize: '.95rem', whiteSpace: 'nowrap', textAlign: 'right' }}>{textoPrecioCancha(canchaActual)}{canchaActual.incluye ? <div style={{ color: C.texto2, fontSize: '.78rem' }}>{canchaActual.incluye}</div> : null}</div>
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.7rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(canchaActual)}</div>
+              <div style={{ color: C.verde2, fontWeight: 800, fontSize: '.95rem', whiteSpace: 'nowrap' }}>{textoPrecioCancha(canchaActual)}</div>
+            </div>
+            <div style={{ color: C.texto2, fontSize: '.84rem', marginTop: 4 }}>
+              {[superficieTxt(canchaActual), canchaActual.incluye, canchaActual.hora_apertura != null ? `Solo de día: ${horarioCancha(canchaActual)}` : ''].filter(Boolean).join(' · ')}
+            </div>
           </div>
         )}
         {canchas.length > 1 && (
@@ -743,7 +782,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               <div style={{ position: 'absolute', left: 16, right: 16, bottom: 14, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, color: C.texto }}>
                 <div>
                   <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '2rem', textTransform: 'uppercase', lineHeight: .95 }}>{nombreModalidad(c)}</div>
-                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{c.nombre} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
+                  <div style={{ color: C.texto2, fontSize: '.88rem', marginTop: 4 }}>{superficieTxt(c)} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}{c.hora_apertura != null ? ` · ${horarioCancha(c)}` : ''}</div>
                 </div>
                 <span style={{ background: C.verde2, color: '#04100a', borderRadius: 999, padding: '8px 12px', fontFamily: FB, fontWeight: 800, fontSize: '.9rem', whiteSpace: 'nowrap' }}>Ver horarios</span>
               </div>
@@ -754,7 +793,7 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
               <div style={{ width: 54, height: 54, borderRadius: 14, background: 'rgba(43,212,108,.14)', border: `1.5px solid ${C.verde}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FD, fontWeight: 900, fontSize: '1.9rem', color: C.verde2, flexShrink: 0 }}>{c.deporte === 'voley' ? '🏐' : (numCancha(c) || '⚽')}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: FD, fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', lineHeight: 1 }}>{nombreModalidad(c)}</div>
-                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>{c.deporte === 'voley' ? 'Arena' : 'Sintética'} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
+                <div style={{ color: C.texto2, fontSize: '.9rem', marginTop: 4 }}>{superficieTxt(c)} · {textoPrecioCancha(c)}{c.incluye ? ` · ${c.incluye}` : ''}</div>
               </div>
               <ChevronRight size={22} color={C.verde}/>
             </button>

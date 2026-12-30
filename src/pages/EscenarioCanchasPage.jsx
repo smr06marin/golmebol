@@ -435,7 +435,7 @@ export default function EscenarioCanchasPage() {
     <div style={{ minHeight:'100vh', background:S.navy, display:'flex', alignItems:'center', justifyContent:'center', color:S.cyan, fontSize:'.9rem' }}>Cargando...</div>
   )
 
-  const horas = escenario ? getHours(escenario) : []
+  const horas = escenario ? getHours(escenario, canchas.find(c => c.slug === cancha)) : []
   const dias = proximosDias()
 
   // Solicitudes pendientes de TODAS las canchas y fechas, no solo la que se
