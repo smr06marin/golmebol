@@ -281,12 +281,14 @@ const WEB_FOTOS = {
       src: '/escenarios/elgol/mapa.webp', w: 1276, h: 1145,
       zonas: { 5: [[185, 412], [600, 410], [612, 905], [92, 908]], 7: [[676, 258], [1093, 258], [1212, 946], [655, 946]] }, // 7 = la grande (rayada), 5 = la pequeña
     },
-    cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp' }, // (los archivos quedaron con el nombre cruzado)
+    cancha: { 5: '/escenarios/elgol/cancha-7.webp', 7: '/escenarios/elgol/cancha-5.webp', 11: '/escenarios/elgol/cancha-11.webp', voley: '/escenarios/elgol/cancha-voley.webp' }, // (los archivos de 5 y 7 quedaron con el nombre cruzado)
+    referencia: ['11', 'voley'], // fotos hechas con IA mientras llegan las reales: llevan "Imagen de referencia"
     ubicacion: { lat: 4.5356875, lng: -75.7065625, link: 'https://maps.app.goo.gl/DZLEw7Z5DoLDdrCK9' },
     galeria: ['/escenarios/elgol/hero-1.webp', '/escenarios/elgol/mapa.webp', '/escenarios/elgol/hero-3.webp', '/escenarios/elgol/cancha-5.webp', '/escenarios/elgol/hero-2.webp', '/escenarios/elgol/galeria-6.webp'],
   },
 }
 const numCancha = c => (c?.deporte === 'voley' ? '' : (String(c?.nombre || '').match(/\d+/) || [''])[0])
+const claveFoto = c => (c?.deporte === 'voley' ? 'voley' : numCancha(c))
 
 // "CANCHAS SINTÉTICAS · FÚTBOL 5 · 7 · 11 · VÓLEY PLAYA"
 function subtituloCanchas(canchas) {
@@ -732,10 +734,11 @@ export default function EscenarioWebPage({ escenarioId, slugWeb = 'elgol', logoU
       <section style={sec}>
         <h2 style={{ ...titulo, fontSize: '2.2rem' }}>Nuestras canchas</h2>
         <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
-          {canchas.map(c => fotos?.cancha?.[numCancha(c)] ? (
+          {canchas.map(c => fotos?.cancha?.[claveFoto(c)] ? (
             <button key={c.slug} type="button" onClick={() => { setCanchaSel(c.slug); dispoRef.current?.scrollIntoView({ behavior: 'smooth' }) }}
               style={{ position: 'relative', display: 'block', width: '100%', aspectRatio: '16 / 10', borderRadius: 20, overflow: 'hidden', border: `1px solid ${C.borde}`, padding: 0, cursor: 'pointer', textAlign: 'left', background: C.card }}>
-              <img src={fotos.cancha[numCancha(c)]} alt={c.nombre} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}/>
+              <img src={fotos.cancha[claveFoto(c)]} alt={c.nombre} loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}/>
+              {fotos.referencia?.includes(claveFoto(c)) && <span style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(0,0,0,.55)', color: 'rgba(255,255,255,.85)', borderRadius: 999, padding: '3px 9px', fontSize: '.66rem', fontWeight: 700 }}>Imagen de referencia</span>}
               <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(4,14,9,0) 35%, rgba(4,14,9,.92) 100%)' }}/>
               <div style={{ position: 'absolute', left: 16, right: 16, bottom: 14, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, color: C.texto }}>
                 <div>

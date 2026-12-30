@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { getHours, slotEstado, todayStr, fmtDate, fmtMoney, nombreCancha, sincronizarReservasFijas, obtenerAccesoEscenario, fechaLocalStr } from '../lib/escenarioHelpers'
+import { getHours, slotEstado, todayStr, fmtDate, fmtMoney, nombreCancha, sincronizarReservasFijas, obtenerAccesoEscenario, fechaLocalStr, esBuscaRivalAbierto, intervalosSolapan } from '../lib/escenarioHelpers'
 import { fmtHora12 } from '../lib/horaHelpers'
 import { X } from 'lucide-react'
 
@@ -32,6 +32,7 @@ export default function EscenarioAdminReservasPage() {
   const [mFecha,    setMFecha]    = useState(todayStr())
   const [mHora,     setMHora]     = useState('')
   const [waConfirm, setWaConfirm] = useState(null) // { link, nombre } — confirmación pendiente de enviar por WhatsApp
+  const [avisosRival, setAvisosRival] = useState([]) // equipos que buscaban rival y perdieron el horario al aceptar otra reserva
 
   const [gestionando, setGestionando] = useState(null) // reserva que se está cancelando/reprogramando
   const [modoGestion, setModoGestion] = useState(null) // 'cancelar' | 'reprogramar'
@@ -75,6 +76,8 @@ export default function EscenarioAdminReservasPage() {
   async function aceptar(r) {
     if (procesandoId) return // ya se está procesando otra — evita doble clic
     setProcesandoId(r.id)
+    // Si esta reserva tiene los dos equipos, los que buscaban rival en ese horario lo pierden: hay que avisarles
+    const perdedores = esBuscaRivalAbierto(r) ? [] : reservas.filter(x => x.id !== r.id && esBuscaRivalAbierto(x) && x.cancha === r.cancha && x.fecha === r.fecha && intervalosSolapan(x.hora, x.duracion, r.hora, r.duracion))
     try {
       let payload = { estado:'aceptada', aceptada_por: encargado?.id || null, aceptada_por_nombre: encargado?.name || null }
       let { error } = await supabase.from('escenario_reservas').update(payload).eq('id', r.id)
@@ -101,8 +104,9 @@ export default function EscenarioAdminReservasPage() {
       // await) — se deja un botón para que el encargado lo abra él mismo.
       if (escenario?.whatsapp) {
         const msgTxt = `Hola ${r.nombre}, tu reserva de ${nombreCancha(canchas, r.cancha)} el ${r.fecha} a las ${fmtHora12(r.hora)} fue confirmada. ¡Te esperamos!`
-        setWaConfirm({ link: `https://wa.me/${escenario.whatsapp}?text=${encodeURIComponent(msgTxt)}`, nombre: r.nombre })
+        setWaConfirm({ link: `https://wa.me/${waNumero(r.telefono) || escenario.whatsapp}?text=${encodeURIComponent(msgTxt)}`, nombre: r.nombre })
       }
+      if (perdedores.length) setAvisosRival(perdedores.map(x => ({ id: x.id, nombre: x.equipo || x.nombre, link: linkAvisoRival(x) })))
       showMsg(avisoDegradado || '✅ Reserva aceptada')
       fetchTodo()
     } finally {
@@ -167,6 +171,13 @@ export default function EscenarioAdminReservasPage() {
 
   const pendientes = reservas.filter(r=>r.estado==='pendiente').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))
   const aceptadas = reservas.filter(r=>r.estado==='aceptada').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora)).slice(0,20)
+  // WhatsApp del cliente (10 dígitos de Colombia → con 57 adelante)
+  function waNumero(t) { const d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? '57' + d : d }
+  function linkAvisoRival(x) {
+    const msg = `Hola ${x.nombre}, te escribimos de ${escenario?.name || 'la cancha'}. El horario de ${nombreCancha(canchas, x.cancha)} del ${fmtDate(x.fecha)} a las ${fmtHora12(x.hora)} donde buscabas rival lo reservó otro grupo con los dos equipos. Si quieres, te ayudamos a buscar otro horario.`
+    const n = waNumero(x.telefono)
+    return n ? `https://wa.me/${n}?text=${encodeURIComponent(msg)}` : null
+  }
   // "Busco rival" que se cancelaron porque otro grupo tomó el horario: hay que avisarles
   const liberados = reservas.filter(r => r.estado === 'cancelada' && r.busca_rival && r.motivo_cancelacion && r.fecha >= todayStr()).sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))
   const textoRival = r => !r.busca_rival ? '' : r.rival_nombre ? ` · ⚔️ vs ${r.rival_equipo || r.rival_nombre} (${r.rival_nombre}${r.rival_telefono ? ' ' + r.rival_telefono : ''})` : ' · ⚔️ BUSCA RIVAL (el horario sigue libre)'
@@ -216,17 +227,25 @@ export default function EscenarioAdminReservasPage() {
           </div>
         )}
 
+        {avisosRival.map(a => (
+          <div key={a.id} style={{ display:'flex', alignItems:'center', gap:'10px', background:S.card, border:`1px solid ${S.warn}`, borderRadius:'12px', padding:'12px 14px', marginBottom:'14px' }}>
+            <span style={{ flex:1, fontSize:'.78rem', color:S.text2 }}>⚔️ <b>{a.nombre}</b> buscaba rival a esa hora y perdió el horario. Avísale ahora:</span>
+            {a.link && <a href={a.link} target="_blank" rel="noreferrer" onClick={() => setAvisosRival(l => l.filter(x => x.id !== a.id))}
+              style={{ padding:'8px 14px', background:'#25D366', borderRadius:'8px', color:'#fff', fontWeight:700, fontSize:'.75rem', textDecoration:'none', whiteSpace:'nowrap' }}>📲 Avisar</a>}
+            <button onClick={() => setAvisosRival(l => l.filter(x => x.id !== a.id))} style={{ background:'none', border:'none', cursor:'pointer', color:S.muted, fontSize:'.75rem' }}>✕</button>
+          </div>
+        ))}
+
         {liberados.length > 0 && (
           <div style={{ ...card, border:`1px solid ${S.warn || '#f5a623'}` }}>
             <div style={{ fontWeight:800, fontSize:'.9rem', marginBottom:'4px' }}>⚔️ Avísales: perdieron el horario</div>
             <div style={{ fontSize:'.74rem', color:S.muted, marginBottom:'10px' }}>Buscaban rival y otro grupo reservó ese horario completo.</div>
             {liberados.map(r => {
-              const tel = String(r.telefono || '').replace(/\D/g, '')
-              const msgL = `Hola ${r.nombre}, te escribimos de ${escenario?.name || 'la cancha'}. El horario de ${nombreCancha(canchas, r.cancha)} del ${fmtDate(r.fecha)} a las ${fmtHora12(r.hora)} donde buscabas rival lo reservó otro grupo con los dos equipos. Si quieres, te ayudamos a buscar otro horario.`
+              const link = linkAvisoRival(r)
               return (
                 <div key={r.id} style={rowItem}>
                   <span style={{ fontSize:'.8rem' }}>{fmtDate(r.fecha)} {fmtHora12(r.hora)} · {nombreCancha(canchas, r.cancha)} · {r.equipo || r.nombre} ({r.telefono})</span>
-                  {tel && <a href={`https://wa.me/${tel.length === 10 ? '57' + tel : tel}?text=${encodeURIComponent(msgL)}`} target="_blank" rel="noreferrer"
+                  {link && <a href={link} target="_blank" rel="noreferrer"
                     style={{ padding:'6px 12px', background:'#25D366', borderRadius:'8px', color:'#fff', fontWeight:700, fontSize:'.72rem', textDecoration:'none', whiteSpace:'nowrap' }}>📲 Avisar</a>}
                 </div>
               )
